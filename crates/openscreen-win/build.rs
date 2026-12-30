@@ -111,6 +111,8 @@ END
     );
     let output = Command::new(&rc_exe)
         .arg("/nologo")
+        // The generated .rc contains the absolute icon path in UTF-8.
+        .arg("/c65001")
         .arg("/fo")
         .arg(&res_path)
         .arg(&rc_path)

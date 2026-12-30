@@ -542,6 +542,7 @@ fn handle_mcp_start_recording(
     request: &serde_json::Value,
 ) -> Result<serde_json::Value, String> {
     if ctx.capture.is_some()
+        || ctx.region_picker.is_some()
         || ctx.rec_countdown_pending.is_some()
         || ctx.rec_marquee_pending.is_some()
         || ctx.hud.saving
@@ -679,6 +680,8 @@ fn handle_mcp_start_recording(
         }
     };
 
+    // An explicit automation request selects its own display or window.
+    ctx.state.rec_region = None;
     let selected_label = ctx
         .state
         .rec_sources
@@ -2055,6 +2058,8 @@ struct EditorWindowCtx {
     thumb_refresh_running: Arc<AtomicBool>,
     thumb_refresh_out: Arc<Mutex<Option<HashMap<String, SourceThumbnail>>>>,
     source_refresh_running: Arc<AtomicBool>,
+    region_picker: Option<RegionPicker>,
+    region_outline: Option<RegionOutline>,
     source_refresh_out: Arc<Mutex<Option<Vec<crate::ui_model::DisplaySourceOption>>>>,
     cam_sidebar_path: Option<String>,
     cam_sidebar_running: Arc<AtomicBool>,
@@ -2338,7 +2343,7 @@ fn sync_live_camera_stream(ctx: &mut EditorWindowCtx) {
 }
 
 fn target_recording_bounds_px(ctx: &EditorWindowCtx) -> (i32, i32, i32, i32) {
-    if let Some(src) = ctx.state.rec_sources.get(ctx.state.rec_source_idx) {
+    if let Some(src) = ctx.state.recording_source() {
         if src.source_type == "window" {
             if let Ok(raw_hwnd) = src.id.trim().parse::<isize>() {
                 if raw_hwnd != 0 {
@@ -2425,7 +2430,166 @@ fn paint_hud_window(
     }
 }
 
+/// A click-through outline outside the captured pixels. It has no centre, so
+/// even a capture backend that ignores display affinity cannot see it in the take.
+struct RegionOutline {
+    hwnd: HWND,
+    bounds: (i32, i32, u32, u32),
+}
+
+impl Drop for RegionOutline {
+    fn drop(&mut self) {
+        unsafe { let _ = DestroyWindow(self.hwnd); }
+    }
+}
+
+fn sync_region_outline(ctx: &mut EditorWindowCtx, hud_visible: bool) {
+    use windows::Win32::Foundation::COLORREF;
+    use windows::Win32::Graphics::Gdi::{CombineRgn, CreateRectRgn, SetWindowRgn, RGN_DIFF};
+    use windows::Win32::UI::WindowsAndMessaging::{
+        SetLayeredWindowAttributes, LWA_ALPHA, WINDOW_STYLE, WS_BORDER,
+    };
+    let area = ctx.state.rec_region.as_ref().filter(|_| {
+        (hud_visible || ctx.capture.is_some()) && ctx.region_picker.is_none() && !ctx.hud.saving
+    });
+    let Some(src) = area else {
+        ctx.region_outline = None;
+        return;
+    };
+    let bounds = (src.x, src.y, src.width, src.height);
+    if ctx.region_outline.as_ref().is_some_and(|ring| ring.bounds == bounds) {
+        return;
+    }
+    ctx.region_outline = None;
+    let (x, y, w, h) = bounds;
+    let (w, h) = (w as i32, h as i32);
+    const PAD: i32 = 3;
+    const WHITE_RECT: WINDOW_STYLE = WINDOW_STYLE(6); // SS_WHITERECT
+    unsafe {
+        let Ok(hwnd) = CreateWindowExW(
+            WS_EX_TRANSPARENT | WS_EX_LAYERED | WS_EX_NOACTIVATE | WS_EX_TOPMOST | WS_EX_TOOLWINDOW,
+            w!("STATIC"), w!(""), WS_POPUP | WHITE_RECT | WS_BORDER,
+            x - PAD, y - PAD, w + PAD * 2, h + PAD * 2, None, None, None, None,
+        ) else { return };
+        let ring = RegionOutline { hwnd, bounds };
+        let outer = CreateRectRgn(0, 0, w + PAD * 2, h + PAD * 2);
+        let inner = CreateRectRgn(PAD, PAD, w + PAD, h + PAD);
+        let shape = CombineRgn(outer, outer, inner, RGN_DIFF);
+        let _ = DeleteObject(inner);
+        if shape.0 == 0 || SetWindowRgn(hwnd, outer, false) == 0 {
+            let _ = DeleteObject(outer);
+            return;
+        }
+        // SetWindowRgn transferred ownership of outer to Windows.
+        let _ = SetLayeredWindowAttributes(hwnd, COLORREF(0), 220, LWA_ALPHA);
+        let _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE);
+        ctx.region_outline = Some(ring);
+    }
+}
+
+struct RegionPicker {
+    child: std::process::Child,
+    from_editor: bool,
+    record_after: bool,
+}
+
+impl Drop for RegionPicker {
+    fn drop(&mut self) {
+        // Do not leave a topmost picker behind when the app is closed.
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
+fn pick_recording_region(ctx: &mut EditorWindowCtx, from_editor: bool, record_after: bool) {
+    use std::os::windows::process::CommandExt;
+    use std::process::{Command, Stdio};
+    if ctx.capture.is_some() || ctx.region_picker.is_some() || ctx.hud.saving
+        || ctx.rec_countdown_pending.is_some() || ctx.rec_marquee_pending.is_some()
+    {
+        return;
+    }
+    let hint = ctx.state.tr("launch.sourceSelector.dragRegion", "Drag to select an area  ·  Esc to cancel");
+    let child = resolve_wgc_capture_exe().and_then(|exe| {
+        Command::new(exe)
+            .args(["--select-region", hint])
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .creation_flags(0x08000000) // CREATE_NO_WINDOW (console only)
+            .spawn()
+            .ok()
+    });
+    ctx.state.dialog = ActiveDialog::None;
+    ctx.hud.open_popover = HudPopoverKind::None;
+    sync_hud_popover(ctx);
+    ctx.layout_dirty = true;
+    ctx.hud_needs_paint = true;
+    ctx.needs_render = true;
+    if let Some(child) = child {
+        ctx.region_picker = Some(RegionPicker { child, from_editor, record_after });
+        unsafe {
+            let _ = ShowWindow(if from_editor { ctx.editor_hwnd } else { ctx.hud_hwnd }, SW_HIDE);
+        }
+    } else {
+        region_picker_error(ctx);
+    }
+}
+
+fn region_picker_error(ctx: &mut EditorWindowCtx) {
+    let msg = if ctx.state.locale.starts_with("ru") {
+        "Не удалось выбрать область. Повторите выбор."
+    } else {
+        "Could not select an area. Try again."
+    };
+    ctx.state.status_banner = Some(msg.into());
+    ctx.hud.status_notice = Some(msg.into());
+}
+
+fn poll_region_picker(ctx: &mut EditorWindowCtx) {
+    use std::io::Read;
+    let Some(picker) = ctx.region_picker.as_mut() else { return };
+    let status = match picker.child.try_wait() {
+        Ok(None) => return,
+        Ok(Some(status)) => status.success(),
+        Err(_) => false,
+    };
+    let mut picker = ctx.region_picker.take().unwrap();
+    let owner = if picker.from_editor { ctx.editor_hwnd } else { ctx.hud_hwnd };
+    unsafe {
+        let _ = ShowWindow(owner, SW_SHOW);
+        let _ = SetForegroundWindow(owner);
+    }
+    let mut output = String::new();
+    let mut start = false;
+    if !status || picker.child.stdout.take().and_then(|mut pipe| pipe.read_to_string(&mut output).ok()).is_none() {
+        region_picker_error(ctx);
+    } else if !output.trim().is_empty() {
+        let label = ctx.state.tr("launch.sourceSelector.region", "Area");
+        if let Some(area) = crate::capture::parse_picked_region(&output, label) {
+            ctx.hud.source_label = format!("{}×{}", area.width, area.height);
+            ctx.hud.source_chosen = true;
+            ctx.state.rec_source_chosen = true;
+            ctx.state.rec_region = Some(area);
+            ctx.hud.status_notice = None;
+            ctx.state.status_banner = None;
+            start = picker.record_after;
+        } else {
+            region_picker_error(ctx);
+        }
+    }
+    ctx.hud.recompute_layout();
+    sync_hud_popover(ctx);
+    ctx.layout_dirty = true;
+    ctx.hud_needs_paint = true;
+    ctx.needs_render = true;
+    ctx.uia_deferred = true;
+    if start {
+        start_wgc_recording(ctx.editor_hwnd, ctx, RecTargetMode::NewProject, false);
+    }
+}
+
 fn sync_hud_popover(ctx: &mut EditorWindowCtx) {
+    ctx.hud.region_active = ctx.state.rec_region.is_some();
     ctx.hud.sync_popover_layout(
         &ctx.state.rec_sources,
         ctx.state.rec_source_idx,
@@ -3811,6 +3975,8 @@ impl Win32PilotSession {
             thumb_refresh_running: Arc::new(AtomicBool::new(false)),
             thumb_refresh_out: Arc::new(Mutex::new(None)),
             source_refresh_running: Arc::new(AtomicBool::new(false)),
+            region_picker: None,
+            region_outline: None,
             source_refresh_out: Arc::new(Mutex::new(None)),
             cam_sidebar_path: None,
             cam_sidebar_running: Arc::new(AtomicBool::new(false)),
@@ -4901,6 +5067,8 @@ impl Win32PilotSession {
             self.ctx.needs_render = true;
         }
 
+        poll_region_picker(&mut self.ctx);
+
         // Poll background non-blocking `finish_wgc_recording` completion.
         if let Some(completed) = self
             .ctx
@@ -5001,6 +5169,8 @@ impl Win32PilotSession {
         let hud_dev_open = hud_vis
             && matches!(self.ctx.hud.open_popover, HudPopoverKind::DeviceSettings);
         let editor_vis = unsafe { IsWindowVisible(self.editor_hwnd) }.as_bool();
+
+        sync_region_outline(&mut self.ctx, hud_vis);
 
         // Persistent event-driven WASAPI VU meter bound to the exact SELECTED microphone device
         let want_mic_meter = self.ctx.capture.is_none()
@@ -12279,6 +12449,9 @@ fn handle_ui_hit(hwnd: HWND, ctx: &mut EditorWindowCtx, hit: UiControlHit) {
                     spawn_async_source_refresh(ctx);
                     spawn_async_thumbnail_refresh(ctx);
                 }
+                InspectorControlAction::PickRecordingRegion => {
+                    pick_recording_region(ctx, true, false);
+                }
                 InspectorControlAction::SelectRecordSourceById(id) => {
                     ctx.state
                         .apply_panel_action(InspectorControlAction::SelectRecordSourceById(id));
@@ -15294,6 +15467,7 @@ fn start_wgc_recording(
     launched_from_editor: bool,
 ) {
     if ctx.capture.is_some()
+        || ctx.region_picker.is_some()
         || ctx.rec_countdown_pending.is_some()
         || ctx.rec_marquee_pending.is_some()
         || ctx.hud.saving
@@ -15426,7 +15600,7 @@ fn start_wgc_recording_inner(
     let editable_cursor = ctx.state.rec_editable_cursor;
 
     let cam_path = want_cam.then(|| rec_dir.join(format!("{take_id}-webcam.mp4")));
-    let selected_src = ctx.state.rec_sources.get(ctx.state.rec_source_idx).cloned();
+    let selected_src = ctx.state.recording_source().cloned();
     let is_window = selected_src
         .as_ref()
         .is_some_and(|s| s.source_type == "window");
@@ -15446,7 +15620,7 @@ fn start_wgc_recording_inner(
                 )
             } else {
                 (
-                    "display".to_string(),
+                    s.source_type.clone(),
                     s.id.clone(),
                     s.display_id,
                     None,
@@ -15620,6 +15794,7 @@ fn start_wgc_recording_inner(
                 editable_cursor,
                 capture_keys,
                 on_live_key,
+                ctx.state.rec_region.is_some(),
             ) {
                 Ok(s) => Some(s),
                 Err(err) => {
@@ -16462,6 +16637,13 @@ fn execute_hud_action(hwnd: HWND, ctx: &mut EditorWindowCtx, act: HudHitAction) 
                 sync_hud_popover(ctx);
                 ctx.hud_needs_paint = true;
             }
+            HudPopoverAction::PickRegion => {
+                let record_after = matches!(
+                    ctx.hud.open_popover,
+                    HudPopoverKind::SourcePicker { record_after_select: true, .. }
+                );
+                pick_recording_region(ctx, false, record_after);
+            }
             HudPopoverAction::SelectSource(idx) => {
                 let rec_after = matches!(
                     ctx.hud.open_popover,
@@ -16469,6 +16651,7 @@ fn execute_hud_action(hwnd: HWND, ctx: &mut EditorWindowCtx, act: HudHitAction) 
                 );
                 if let Some(src) = ctx.state.rec_sources.get(idx) {
                     ctx.state.rec_source_idx = idx;
+                    ctx.state.rec_region = None;
                     ctx.state.rec_source_chosen = true;
                     ctx.hud.source_chosen = true;
                     ctx.hud.source_label = format_hud_source_label(&src.label);
@@ -17207,6 +17390,7 @@ fn open_project_file_path(ctx: &mut EditorWindowCtx, path: PathBuf) {
             fresh.rec_sources = ctx.state.rec_sources.clone();
             fresh.rec_source_idx = ctx.state.rec_source_idx;
             fresh.rec_source_chosen = ctx.state.rec_source_chosen;
+            fresh.rec_region = ctx.state.rec_region.clone();
             fresh.rec_mic_devices = ctx.state.rec_mic_devices.clone();
             fresh.rec_mic_device_ids = ctx.state.rec_mic_device_ids.clone();
             fresh.rec_mic_device_idx = ctx.state.rec_mic_device_idx;

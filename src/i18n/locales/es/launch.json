@@ -65,6 +65,8 @@
 		"systemTip": "Cursor del sistema: tu cursor real, grabado en el video. Sin cambios de estilo ni zoom automático."
 	},
 	"sourceSelector": {
+		"region": "Área",
+		"dragRegion": "Arrastra para seleccionar un área  ·  Esc para cancelar",
 		"loading": "Cargando fuentes...",
 		"screens": "Pantallas ({{count}})",
 		"windows": "Ventanas ({{count}})",

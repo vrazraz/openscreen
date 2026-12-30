@@ -65,6 +65,8 @@
 		"systemTip": "System cursor: your real cursor, recorded in the video. No restyling, no auto-zoom."
 	},
 	"sourceSelector": {
+		"region": "Area",
+		"dragRegion": "Drag to select an area  ·  Esc to cancel",
 		"loading": "Loading screens and windows...",
 		"screens": "Screens ({{count}})",
 		"windows": "Windows ({{count}})",

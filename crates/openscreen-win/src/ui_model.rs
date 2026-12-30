@@ -1436,6 +1436,7 @@ pub enum InspectorControlAction {
     RecSetSourceFilter(&'static str),
     OpenRecordSourcePicker,
     RefreshRecordSources,
+    PickRecordingRegion,
     SetRecordSourceModalTab(&'static str),
     SelectRecordSourceById(String),
     SelectRecMicDevice(usize),
@@ -1933,6 +1934,7 @@ pub enum HudPopoverAction {
     Close,
     SwitchSourceTab(HudSourceTab),
     RefreshSources,
+    PickRegion,
     SelectSource(usize),
     SelectMic(usize),
     SelectCamera(usize),
@@ -2036,6 +2038,7 @@ pub struct HudPilotState {
     pub managed_install_channel: bool,
     pub marker_count: usize,
     pub source_chosen: bool,
+    pub region_active: bool,
     pub notes_open: bool,
     pub source_label: String,
     pub locale_label: String,
@@ -2144,6 +2147,7 @@ impl HudPilotState {
             managed_install_channel: false,
             marker_count: 0,
             source_chosen: false,
+            region_active: false,
             notes_open: false,
             source_label: "Screen".into(),
             locale_label: "EN".into(),
@@ -2879,12 +2883,13 @@ impl HudPilotState {
                     action: HudPopoverAction::Close,
                 });
 
-                let tab_w = (pr.width - 30.0) * 0.5;
-                let (screens_x, windows_x) = if rtl {
-                    (pr.x + 18.0 + tab_w, pr.x + 12.0)
-                } else {
-                    (pr.x + 12.0, pr.x + 18.0 + tab_w)
+                let tab_w = (pr.width - 36.0) / 3.0;
+                let tab_x = |index: i32| {
+                    let col = if rtl { 2 - index } else { index };
+                    pr.x + 12.0 + col as f32 * (tab_w + 6.0)
                 };
+                let screens_x = tab_x(0);
+                let windows_x = tab_x(1);
                 let screens_lbl = self
                     .tr("launch.sourceSelector.screens", "Screens ({{count}})")
                     .replace("{{count}}", &displays.len().to_string());
@@ -2913,6 +2918,15 @@ impl HudPilotState {
                     active: tab == HudSourceTab::Windows,
                     kind: HudPopoverItemKind::Tab,
                     action: HudPopoverAction::SwitchSourceTab(HudSourceTab::Windows),
+                });
+                self.popover_items.push(HudPopoverItem {
+                    id: "hud.pick_region".into(),
+                    label: self.tr("launch.sourceSelector.region", "Area"),
+                    sublabel: String::new(),
+                    rect: RectF { x: tab_x(2), y: pr.y + 44.0, width: tab_w, height: 30.0 },
+                    active: self.region_active,
+                    kind: HudPopoverItemKind::Tab,
+                    action: HudPopoverAction::PickRegion,
                 });
 
                 let card_w = (pr.width - 34.0) * 0.5;
@@ -2943,7 +2957,7 @@ impl HudPilotState {
                         label: short_name,
                         sublabel: format!("{}×{}", src.width, src.height),
                         rect: RectF { x: cx, y: cy, width: card_w, height: card_h },
-                        active: self.source_chosen && *src_idx == active_source_idx,
+                        active: self.source_chosen && !self.region_active && *src_idx == active_source_idx,
                         kind: HudPopoverItemKind::SourceCard {
                             is_window: src.source_type == "window",
                         },
@@ -4616,6 +4630,9 @@ pub struct EditorPilotState {
     pub rec_sources: Vec<DisplaySourceOption>,
     pub rec_source_idx: usize,
     pub rec_source_chosen: bool,
+    // Keep the selected rectangle separate from the asynchronously refreshed
+    // list. Removing a monitor must never turn an area take into a desktop take.
+    pub rec_region: Option<DisplaySourceOption>,
     pub rec_source_modal_tab: &'static str,
     pub rec_source_filter: String,
     pub rec_mic_devices: Vec<String>,
@@ -5389,6 +5406,7 @@ impl EditorPilotState {
             rec_sources: Vec::new(),
             rec_source_idx: 0,
             rec_source_chosen: false,
+            rec_region: None,
             rec_source_modal_tab: "screens",
             rec_source_filter: "display".into(),
             rec_mic_devices: Vec::new(),
@@ -7984,6 +8002,10 @@ impl EditorPilotState {
         self.locale = next_locale.to_string();
         let root = self.locale_bundle.locales_root.clone();
         self.locale_bundle = resolve_locale_bundle(root.as_deref(), next_locale);
+    }
+
+    pub fn recording_source(&self) -> Option<&DisplaySourceOption> {
+        self.rec_region.as_ref().or_else(|| self.rec_sources.get(self.rec_source_idx))
     }
 
     pub fn tr<'a>(&'a self, key: &str, fallback: &'a str) -> &'a str {
@@ -11127,6 +11149,7 @@ impl EditorPilotState {
                 };
             }
             InspectorControlAction::RecSetSourceFilter(filter) => {
+                self.rec_region = None;
                 self.rec_source_filter = filter.to_string();
                 if let Some(idx) = self
                     .rec_sources
@@ -11155,6 +11178,10 @@ impl EditorPilotState {
                     }
                 }
             }
+            InspectorControlAction::PickRecordingRegion => {
+                // The Win32 shell manages the asynchronous native picker.
+                self.dialog = ActiveDialog::None;
+            }
             InspectorControlAction::SetRecordSourceModalTab(tab) => {
                 self.rec_source_modal_tab = tab;
                 self.rec_source_filter = if tab == "windows" {
@@ -11166,6 +11193,7 @@ impl EditorPilotState {
             InspectorControlAction::SelectRecordSourceById(id) => {
                 if let Some(pos) = self.rec_sources.iter().position(|s| s.id == id) {
                     self.rec_source_idx = pos;
+                    self.rec_region = None;
                     self.rec_source_chosen = true;
                     self.rec_source_filter = self.rec_sources[pos].source_type.clone();
                 }
@@ -17570,6 +17598,7 @@ pub fn is_dialog_fixed_control(ctrl_id: &str) -> bool {
         || ctrl_id.starts_with("dlg.mr.close")
         || ctrl_id.starts_with("dlg.about.")
         || ctrl_id.starts_with("src.tab.")
+        || ctrl_id == "rec.pick_region"
         || ctrl_id == "src.cancel"
         || ctrl_id == "src.refresh"
         || ctrl_id == "dlg.elg.back"
@@ -19068,8 +19097,7 @@ pub fn build_uia_tree(state: &EditorPilotState, layout: &EditorLayout) -> UiAuto
     if state.mode == EditorWorkspaceMode::Rec {
         let src_name = if state.rec_source_chosen {
             state
-                .rec_sources
-                .get(state.rec_source_idx)
+                .recording_source()
                 .map(|s| s.label.clone())
                 .unwrap_or_else(|| "Display 1".into())
         } else {

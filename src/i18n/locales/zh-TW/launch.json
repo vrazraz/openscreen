@@ -65,6 +65,8 @@
 		"systemTip": "系統游標：直接錄製到影片中，無法修改樣式或使用自動縮放"
 	},
 	"sourceSelector": {
+		"region": "區域",
+		"dragRegion": "拖曳選取區域  ·  按 Esc 取消",
 		"loading": "正在載入來源...",
 		"screens": "螢幕 ({{count}})",
 		"windows": "視窗 ({{count}})",

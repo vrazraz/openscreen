@@ -911,7 +911,7 @@ impl CursorSamplerSession {
         fallback_bounds: (i32, i32, u32, u32),
         window_handle: Option<&str>,
     ) -> Result<Self> {
-        Self::spawn_with_options(exe_path, fallback_bounds, window_handle, true, false, None)
+        Self::spawn_with_options(exe_path, fallback_bounds, window_handle, true, false, None, false)
     }
 
     /// Spawn `cursor-sampler.exe 16 [windowHandle] [--keys]` supporting both cursor+keys and
@@ -923,6 +923,7 @@ impl CursorSamplerSession {
         write_cursor: bool,
         capture_keys: bool,
         on_live_key: Option<Arc<dyn Fn(String) + Send + Sync>>,
+        recording_region: bool,
     ) -> Result<Self> {
         let mut cmd = Command::new(exe_path);
         cmd.arg("16");
@@ -1011,7 +1012,7 @@ impl CursorSamplerSession {
                         ready_sent = true;
                         let _ = ready_tx.send(true);
                     }
-                    let (bx, by, bw, bh) = if let Some(b) = ev.bounds {
+                    let (bx, by, bw, bh) = if let Some(b) = ev.bounds.filter(|_| !recording_region) {
                         (b.x, b.y, b.width.max(1.0), b.height.max(1.0))
                     } else {
                         (
@@ -1021,9 +1022,8 @@ impl CursorSamplerSession {
                             (fallback_bounds.3.max(1)) as f64,
                         )
                     };
-                    let cx = (ev.x - bx) / bw;
-                    let cy = (ev.y - by) / bh;
-                    let within = (0.0..=1.0).contains(&cx) && (0.0..=1.0).contains(&cy);
+                    let (cx, cy, within) =
+                        cursor_in_source(ev.x, ev.y, (bx, by, bw, bh), recording_region);
                     let interaction = if ev.left_button_pressed
                         || (ev.left_button_down && !prev_down)
                     {
@@ -1062,7 +1062,11 @@ impl CursorSamplerSession {
                                 asset_id: ev.handle,
                                 visible: ev.visible && within,
                                 cursor_type: ev.cursor_type,
-                                interaction_type: interaction.into(),
+                                interaction_type: if recording_region && !within {
+                                    "move".into()
+                                } else {
+                                    interaction.into()
+                                },
                             };
                             guard.samples.push((received_at, sample));
                         }
@@ -1688,6 +1692,54 @@ pub fn resolve_cursor_sampler_exe() -> Option<PathBuf> {
     resolve_sibling_helper("OPENSCREEN_CURSOR_SAMPLER_EXE", "cursor-sampler.exe")
 }
 
+fn cursor_in_source(
+    x: f64,
+    y: f64,
+    (bx, by, bw, bh): (f64, f64, f64, f64),
+    region: bool,
+) -> (f64, f64, bool) {
+    let cx = (x - bx) / bw;
+    let cy = (y - by) / bh;
+    if region {
+        // Use half-open pixel bounds. Keep hidden samples for visibility changes
+        // without writing out-of-area coordinates or clicks to the sidecar.
+        if !(0.0..1.0).contains(&cx) || !(0.0..1.0).contains(&cy) {
+            return (cx.clamp(0.0, 1.0), cy.clamp(0.0, 1.0), false);
+        }
+    }
+    (cx, cy, (0.0..=1.0).contains(&cx) && (0.0..=1.0).contains(&cy))
+}
+
+/// The picker emits physical desktop coordinates, including negative origins.
+/// Do not infer a screen from malformed or empty output (Escape).
+pub fn parse_picked_region(json: &str, label: &str) -> Option<DisplaySourceOption> {
+    #[derive(serde::Deserialize)]
+    struct Area {
+        display_id: i64,
+        x: i32,
+        y: i32,
+        width: u32,
+        height: u32,
+    }
+    let Area { display_id, x, y, width, height } = serde_json::from_str(json).ok()?;
+    if display_id == 0 || [width, height].iter().any(|&n| n < 32 || n > i32::MAX as u32 || n % 2 != 0) {
+        return None;
+    }
+    x.checked_add(width as i32)?;
+    y.checked_add(height as i32)?;
+    Some(DisplaySourceOption {
+        id: format!("region:{display_id}:{x}:{y}:{width}:{height}"),
+        source_type: "region".into(),
+        label: format!("{label} · {width}×{height}"),
+        display_id,
+        x,
+        y,
+        width,
+        height,
+        is_primary: false,
+    })
+}
+
 // ── Real Win32 Display & Window Enumeration (Physical Pixel Bounds!) ─────────
 
 #[cfg(windows)]
@@ -2221,6 +2273,32 @@ pub fn is_windows_microphone_blocked_error(err: &anyhow::Error) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn region_cursor_uses_physical_pixels_and_excludes_the_far_edges() {
+        let bounds = (-600.0, 120.0, 320.0, 180.0);
+        assert_eq!(cursor_in_source(-440.0, 210.0, bounds, true), (0.5, 0.5, true));
+        assert_eq!(cursor_in_source(-600.0, 120.0, bounds, true), (0.0, 0.0, true));
+        assert_eq!(cursor_in_source(-280.0, 300.0, bounds, true), (1.0, 1.0, false));
+        assert_eq!(cursor_in_source(-800.0, 210.0, bounds, true), (0.0, 0.5, false));
+        assert_eq!(cursor_in_source(-280.0, 300.0, bounds, false), (1.0, 1.0, true));
+    }
+
+    #[test]
+    fn picked_regions_keep_negative_origins_and_reject_invalid_sizes() {
+        let pick = |width: u32| parse_picked_region(
+            &format!(r#"{{"x":-900,"y":-40,"width":{width},"height":480,"display_id":5}}"#),
+            "Area",
+        );
+        let src = pick(640).unwrap();
+        assert_eq!((src.x, src.y, src.width, src.height), (-900, -40, 640, 480));
+        assert_eq!(src.source_type, "region");
+        assert_eq!(src.display_id, 5);
+        assert!(pick(641).is_none());
+        assert!(pick(16).is_none());
+        assert!(parse_picked_region("", "Area").is_none());
+        assert!(parse_picked_region("{}", "Area").is_none());
+    }
 
     #[test]
     fn hidden_cursor_stays_hidden_on_the_first_frame_without_replaying_preroll_clicks() {

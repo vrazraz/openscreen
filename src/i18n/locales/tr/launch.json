@@ -65,6 +65,8 @@
 		"systemTip": "Sistem imleci: gerçek imleciniz videoya işlenir. Görünümü değiştirilemez, otomatik yakınlaştırma yapılamaz."
 	},
 	"sourceSelector": {
+		"region": "Alan",
+		"dragRegion": "Alan seçmek için sürükleyin  ·  İptal için Esc",
 		"loading": "Kaynaklar yükleniyor...",
 		"screens": "Ekranlar ({{count}})",
 		"windows": "Pencereler ({{count}})",

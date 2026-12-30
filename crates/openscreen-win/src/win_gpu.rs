@@ -10583,8 +10583,7 @@ impl ZeroCopyGpuPipeline {
 
         let source_text = if state.rec_source_chosen {
             state
-                .rec_sources
-                .get(state.rec_source_idx)
+                .recording_source()
                 .map(|s| s.label.as_str())
                 .unwrap_or("Display 1")
         } else {

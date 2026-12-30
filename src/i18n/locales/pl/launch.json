@@ -65,6 +65,8 @@
 		"systemTip": "Kursor systemowy: Twój prawdziwy kursor, nagrany w wideo. Bez zmiany wyglądu i bez automatycznego powiększania."
 	},
 	"sourceSelector": {
+		"region": "Obszar",
+		"dragRegion": "Przeciągnij, aby wybrać obszar  ·  Esc anuluje",
 		"loading": "Wczytywanie ekranów i okien...",
 		"screens": "Ekrany ({{count}})",
 		"windows": "Okna ({{count}})",

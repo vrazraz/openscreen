@@ -250,6 +250,7 @@ pub fn canonical_ui_spec() -> UiSpecDocument {
             controls: vec![
                 ctrl("hud.drag_handle", "Bar", "Drag handle", None, Button, All, &[Always], &[], None),
                 ctrl("hud.orient_toggle", "Bar", "Horizontal / Vertical toggle", None, Toggle, All, &[Always], &["Horizontal", "Vertical"], None),
+                ctrl("hud.pick_region", "Source picker", "Select a screen area", Some("launch.sourceSelector.region"), Button, WindowsOnly, &[WhenIdle], &[], Some("Drag inside one monitor. Escape cancels selection.")),
                 ctrl("hud.source_picker", "Bar", "Screen / Window source", Some("hud.screen"), Button, WinAndMacos, &[Always], &[], Some("Linux delegates selection to XDG ScreenCast portal")),
                 ctrl("hud.sys_audio_toggle", "Bar", "System audio", Some("hud.systemAudio"), Toggle, All, &[Always], &[], None),
                 ctrl("hud.mic_toggle", "Bar", "Microphone", Some("hud.microphone"), Toggle, All, &[Always], &[], None),
@@ -343,6 +344,7 @@ pub fn canonical_ui_spec() -> UiSpecDocument {
             controls: vec![
                 ctrl("rec.preview_canvas", "Preview", "16:9 live camera / screen preview", None, Canvas, All, &[Always], &[], None),
                 ctrl("rec.preview_mic_vu_pill", "Preview", "Frosted mic VU overlay pill on preview", None, Meter, All, &[WhenMicEnabled], &[], None),
+                ctrl("rec.pick_region", "Source picker", "Select a screen area", Some("launch.sourceSelector.region"), Button, WindowsOnly, &[Always], &[], None),
                 ctrl("rec.source_select", "Settings", "Screen / Window source picker", None, Dropdown, WinAndMacos, &[Always], &[], None),
                 ctrl("rec.source_portal_hint", "Settings", "Wayland ScreenCast portal hint", Some("editor.rec.systemPicker"), Badge, LinuxOnly, &[Always], &[], None),
                 ctrl("rec.sys_audio_toggle", "Settings", "System audio", None, Toggle, All, &[Always], &[], None),

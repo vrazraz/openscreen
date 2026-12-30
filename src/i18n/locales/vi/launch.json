@@ -60,6 +60,8 @@
 		"quality2160p": "4K"
 	},
 	"sourceSelector": {
+		"region": "Vùng",
+		"dragRegion": "Kéo để chọn vùng  ·  Nhấn Esc để hủy",
 		"loading": "Đang tải nguồn...",
 		"screens": "Màn hình ({{count}})",
 		"windows": "Cửa sổ ({{count}})",

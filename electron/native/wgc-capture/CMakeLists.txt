@@ -39,6 +39,8 @@ add_executable(wgc-capture
   src/audio_sample_utils.cpp
   src/audio_sample_utils.h
   src/capture_session.h
+  src/capture_region.h
+  src/capture_region.cpp
   src/desktop_icon_cover.cpp
   src/desktop_icon_cover.h
   src/dpi_awareness.h
@@ -114,6 +116,10 @@ target_link_libraries(cursor-sampler PRIVATE
   gdiplus
   winmm
 )
+
+add_executable(capture_region_test src/capture_region_test.cpp)
+target_compile_definitions(capture_region_test PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
+target_compile_options(capture_region_test PRIVATE /EHsc /W4 /utf-8)
 
 add_executable(audio_sample_utils_test
   src/audio_sample_utils.cpp

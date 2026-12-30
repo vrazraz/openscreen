@@ -1875,7 +1875,13 @@ mod tests {
             .dialog_controls
             .iter()
             .any(|c| matches!(c.visual, ControlVisual::SourceThumbCard { is_window: true, .. })));
+        state.rec_region = crate::capture::parse_picked_region(
+            r#"{"x":40,"y":30,"width":320,"height":180,"display_id":5}"#, "Area",
+        );
+        assert_eq!(state.recording_source().unwrap().source_type, "region");
         state.apply_panel_action(InspectorControlAction::SelectRecordSourceById("9001".into()));
+        assert!(state.rec_region.is_none());
+        assert_eq!(state.recording_source().unwrap().source_type, "window");
         assert_eq!(state.dialog, ActiveDialog::None);
         assert!(state.rec_source_chosen);
         assert_eq!(state.rec_source_idx, 1);
@@ -2595,6 +2601,7 @@ mod tests {
                 "src.tab.windows",
                 InspectorControlAction::SetRecordSourceModalTab("windows"),
             ),
+            ("rec.pick_region", InspectorControlAction::PickRecordingRegion),
             ("src.refresh", InspectorControlAction::RefreshRecordSources),
             ("src.cancel", InspectorControlAction::DialogCancel),
         ] {

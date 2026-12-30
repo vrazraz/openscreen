@@ -3399,6 +3399,18 @@ pub(crate) fn build_dialog_layout(state: &EditorPilotState, w: f32, h: f32) -> D
                 visual: ControlVisual::Default,
                 action: InspectorControlAction::SetRecordSourceModalTab("windows"),
             });
+            ctrls.push(PanelControl {
+                id: "rec.pick_region".into(),
+                rect: RectF { x: ix + 2.0 * (tab_w + 8.0), y: tab_y, width: tab_w, height: 32.0 },
+                kind: PanelControlKind::SegmentedTab,
+                label: state.tr("launch.sourceSelector.region", "Area").into(),
+                value_label: String::new(),
+                active: state.rec_region.is_some(),
+                slider_frac: 0.0,
+                swatch_colors: None,
+                visual: ControlVisual::Default,
+                action: InspectorControlAction::PickRecordingRegion,
+            });
 
             let active_list = if state.rec_source_modal_tab == "windows" {
                 &windows
@@ -3448,7 +3460,7 @@ pub(crate) fn build_dialog_layout(state: &EditorPilotState, w: f32, h: f32) -> D
                     let col = ci % 2;
                     let row = ci / 2;
                     let cy = grid_y + (row as f32) * (card_h + gap) - scroll_y;
-                    let is_sel = state.rec_source_chosen && state.rec_source_idx == orig_idx;
+                    let is_sel = state.rec_region.is_none() && state.rec_source_chosen && state.rec_source_idx == orig_idx;
                     let short_name = src
                         .label
                         .split(" · ")

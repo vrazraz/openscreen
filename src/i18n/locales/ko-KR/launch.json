@@ -65,6 +65,8 @@
 		"systemTip": "시스템 커서: 실제 커서가 영상에 녹화됩니다. 스타일 변경과 자동 줌은 쓸 수 없습니다."
 	},
 	"sourceSelector": {
+		"region": "영역",
+		"dragRegion": "드래그하여 영역 선택  ·  Esc로 취소",
 		"loading": "소스 불러오는 중...",
 		"screens": "화면 ({{count}}개)",
 		"windows": "창 ({{count}}개)",

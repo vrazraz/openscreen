@@ -32,6 +32,18 @@
           ]
         },
         {
+          "id": "hud.pick_region",
+          "group": "Source picker",
+          "label": "Select a screen area",
+          "i18nKey": "launch.sourceSelector.region",
+          "kind": "button",
+          "scope": "windows_only",
+          "visibility": [
+            "when_idle"
+          ],
+          "notes": "Drag inside one monitor. Escape cancels selection."
+        },
+        {
           "id": "hud.source_picker",
           "group": "Bar",
           "label": "Screen / Window source",
@@ -795,6 +807,17 @@
           "scope": "all",
           "visibility": [
             "when_mic_enabled"
+          ]
+        },
+        {
+          "id": "rec.pick_region",
+          "group": "Source picker",
+          "label": "Select a screen area",
+          "i18nKey": "launch.sourceSelector.region",
+          "kind": "button",
+          "scope": "windows_only",
+          "visibility": [
+            "always"
           ]
         },
         {

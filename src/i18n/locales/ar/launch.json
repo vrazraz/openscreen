@@ -60,6 +60,8 @@
 		"quality2160p": "4K"
 	},
 	"sourceSelector": {
+		"region": "منطقة",
+		"dragRegion": "اسحب لتحديد منطقة  ·  Esc للإلغاء",
 		"loading": "جاري تحميل المصادر...",
 		"screens": "الشاشات ({{count}})",
 		"windows": "النوافذ ({{count}})",

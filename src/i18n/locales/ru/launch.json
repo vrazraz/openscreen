@@ -60,6 +60,8 @@
 		"quality2160p": "4K"
 	},
 	"sourceSelector": {
+		"region": "Область",
+		"dragRegion": "Выделите область мышью  ·  Esc для отмены",
 		"loading": "Загрузка источников...",
 		"screens": "Экраны ({{count}})",
 		"windows": "Окна ({{count}})",

@@ -65,6 +65,8 @@
 		"systemTip": "Systeemcursor: je echte cursor, opgenomen in de video. Geen aanpassingen, geen automatische zoom."
 	},
 	"sourceSelector": {
+		"region": "Gebied",
+		"dragRegion": "Sleep om een gebied te kiezen  ·  Esc om te annuleren",
 		"loading": "Schermen en vensters laden…",
 		"screens": "Schermen ({{count}})",
 		"windows": "Vensters ({{count}})",

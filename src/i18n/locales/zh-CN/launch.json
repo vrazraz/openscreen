@@ -65,6 +65,8 @@
 		"systemTip": "系统光标：直接录制到视频中，无法修改样式或使用自动缩放"
 	},
 	"sourceSelector": {
+		"region": "区域",
+		"dragRegion": "拖动选择区域  ·  按 Esc 取消",
 		"loading": "正在加载源...",
 		"screens": "屏幕 ({{count}})",
 		"windows": "窗口 ({{count}})",

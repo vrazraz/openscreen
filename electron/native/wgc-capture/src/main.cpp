@@ -12,6 +12,7 @@
 #include "webcam_capture.h"
 #include "webcam_preview.h"
 #include "capture_session.h"
+#include "capture_region.h"
 
 #include <winrt/Windows.Foundation.h>
 
@@ -669,6 +670,9 @@ int wmain(int argc, wchar_t* argv[]) {
         std::cerr << "ERROR: Could not enable per-monitor-v2 DPI awareness" << std::endl;
         return 1;
     }
+    if (argc == 3 && std::wstring_view(argv[1]) == L"--select-region") {
+        return selectCaptureRegion(argv[2]);
+    }
     const HighResolutionTiming highResolutionTiming;
 
     if (argc < 2) {
@@ -747,10 +751,27 @@ int wmain(int argc, wchar_t* argv[]) {
     DesktopIconCover desktopIconCover;
     CaptureSession session;
     HMONITOR capturedMonitor = nullptr;
-    if (config.sourceType == "display") {
-        HMONITOR monitor = findMonitorForCapture(
-            config.displayId,
-            config.hasDisplayBounds ? &config.bounds : nullptr);
+    // A distinct source type makes older helpers reject the take instead of
+    // silently recording the entire display. Bounds are absolute physical pixels.
+    const bool region = config.sourceType == "region";
+    D3D11_BOX cropBox{};
+    MONITORINFO regionMonitor{sizeof(MONITORINFO)};
+    if (config.sourceType == "display" || region) {
+        HMONITOR monitor = nullptr;
+        if (region) {
+            monitor = reinterpret_cast<HMONITOR>(static_cast<intptr_t>(config.displayId));
+            if (!config.hasDisplayBounds || !GetMonitorInfoW(monitor, &regionMonitor)
+                || !validRegion(config.bounds, regionMonitor.rcMonitor)) {
+                std::cerr << "ERROR: Invalid recording area or missing display" << std::endl;
+                return 1;
+            }
+            const UINT x = config.bounds.x - regionMonitor.rcMonitor.left;
+            const UINT y = config.bounds.y - regionMonitor.rcMonitor.top;
+            cropBox = {x, y, 0, x + config.bounds.width, y + config.bounds.height, 1};
+        } else {
+            monitor = findMonitorForCapture(
+                config.displayId, config.hasDisplayBounds ? &config.bounds : nullptr);
+        }
         if (!monitor) {
             std::cerr << "ERROR: Could not resolve monitor" << std::endl;
             return 1;
@@ -805,8 +826,14 @@ int wmain(int argc, wchar_t* argv[]) {
     // whenever H.264 can take it. A frame too large for any H.264 encoder -- a
     // 5120x2160 screen (getopenscreen/openscreen#1514) -- is scaled down on
     // the GPU to the size fitH264FrameSize picks.
-    const int captureWidth = (std::max(2, session.captureWidth()) / 2) * 2;
-    const int captureHeight = (std::max(2, session.captureHeight()) / 2) * 2;
+    const RECT& display = regionMonitor.rcMonitor;
+    if (region && (session.captureWidth() != display.right - display.left ||
+                   session.captureHeight() != display.bottom - display.top)) {
+        std::cerr << "ERROR: Capture dimensions do not match the selected monitor" << std::endl;
+        return 1;
+    }
+    const int captureWidth = region ? config.bounds.width : (std::max(2, session.captureWidth()) / 2) * 2;
+    const int captureHeight = region ? config.bounds.height : (std::max(2, session.captureHeight()) / 2) * 2;
     const FrameSize encodeSize = fitH264FrameSize(captureWidth, captureHeight, config.fps);
     const int width = encodeSize.width;
     const int height = encodeSize.height;
@@ -1088,7 +1115,38 @@ int wmain(int argc, wchar_t* argv[]) {
     // WGC's own callback thread) as a rollback lever -- see wgc_session.h.
     // The DXGI fallback is pull-only (see capture_session.h), so the legacy
     // FrameArrived rollback lever only means anything on the WGC backend.
-    const bool legacyFrameCallback = useLegacyFrameCallback() && !session.usingDxgi();
+    // Both encoder paths pull from the same GPU crop. Never use the old
+    // callback path for regions, even if a diagnostic override requests it.
+    const bool legacyFrameCallback = !region && useLegacyFrameCallback() && !session.usingDxgi();
+    Microsoft::WRL::ComPtr<ID3D11Texture2D> cropped;
+    auto selectFrame = [&](ID3D11Texture2D*& frame) {
+        if (!region) return true;
+        D3D11_TEXTURE2D_DESC desc{};
+        frame->GetDesc(&desc);
+        MONITORINFO current{sizeof(MONITORINFO)};
+        if (desc.Width != static_cast<UINT>(display.right - display.left)
+            || desc.Height != static_cast<UINT>(display.bottom - display.top)
+            || !GetMonitorInfoW(capturedMonitor, &current)
+            || !EqualRect(&current.rcMonitor, &display)) {
+            std::cerr << "ERROR: Recording display changed during region capture" << std::endl;
+            return false;
+        }
+        if (!cropped) {
+            desc.Width = captureWidth;
+            desc.Height = captureHeight;
+            desc.Usage = D3D11_USAGE_DEFAULT;
+            desc.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+            desc.CPUAccessFlags = 0;
+            desc.MiscFlags = 0;
+            if (FAILED(session.device()->CreateTexture2D(&desc, nullptr, &cropped))) {
+                std::cerr << "ERROR: Cannot allocate region texture" << std::endl;
+                return false;
+            }
+        }
+        session.context()->CopySubresourceRegion(cropped.Get(), 0, 0, 0, 0, frame, 0, &cropBox);
+        frame = cropped.Get();
+        return true;
+    };
     CaptureControl control;
     std::atomic<bool> firstFrameWritten = false;
     std::atomic<bool> encodeFailed = false;
@@ -1219,6 +1277,12 @@ int wmain(int argc, wchar_t* argv[]) {
                     ID3D11Texture2D* wgcTexture = nullptr;
                     int64_t wgcTimestampHns = 0;
                     const bool gotFrame = session.tryGetNextFrame(&wgcTexture, &wgcTimestampHns);
+                    if (gotFrame && !selectFrame(wgcTexture)) {
+                        session.releaseFrame();
+                        encodeFailed = true;
+                        control.requestStop();
+                        break;
+                    }
                     const int64_t frameTimestampHns =
                         sampleTimeForTick(tickStartHns, lastEncodedVideoTimestampHns);
                     if (gotFrame) {
@@ -1285,8 +1349,20 @@ int wmain(int argc, wchar_t* argv[]) {
                     ID3D11Texture2D* wgcTexture = nullptr;
                     int64_t wgcTimestampHns = 0;
                     const bool gotFrame = session.tryGetNextFrame(&wgcTexture, &wgcTimestampHns);
+                    if (gotFrame && !selectFrame(wgcTexture)) {
+                        session.releaseFrame();
+                        encodeFailed = true;
+                        control.requestStop();
+                        break;
+                    }
                     pictureChanged = gotFrame;
-                    if (gotFrame) {
+                    if (gotFrame && region) {
+                        // The reusable region texture already holds the latest frame.
+                        latestFrameTexture = cropped;
+                        session.releaseFrame();
+                        uniqueFrames += 1;
+                        firstFrameWritten = true;
+                    } else if (gotFrame) {
                         if (!latestFrameTexture) {
                             D3D11_TEXTURE2D_DESC desc{};
                             wgcTexture->GetDesc(&desc);

@@ -65,6 +65,8 @@
 		"systemTip": "System-Cursor: dein echter Cursor, im Video aufgenommen. Aussehen nicht änderbar, kein Auto-Zoom."
 	},
 	"sourceSelector": {
+		"region": "Bereich",
+		"dragRegion": "Bereich aufziehen  ·  Esc zum Abbrechen",
 		"loading": "Quellen werden geladen…",
 		"screens": "Bildschirme ({{count}})",
 		"windows": "Fenster ({{count}})",

@@ -65,6 +65,8 @@
 		"systemTip": "Systémový kurzor: váš skutečný kurzor, zaznamenaný ve videu. Bez změny stylu a bez automatického přiblížení."
 	},
 	"sourceSelector": {
+		"region": "Oblast",
+		"dragRegion": "Tažením vyberte oblast  ·  Esc zruší výběr",
 		"loading": "Načítání zdrojů...",
 		"screens": "Obrazovky ({{count}})",
 		"windows": "Okna ({{count}})",

@@ -5774,8 +5774,7 @@ pub(crate) fn build_rec_controls(state: &EditorPilotState, card: RectF) -> Vec<P
     // Row 1: Source -> `Choose what to record ▾` (opens 660×540 visual SourceModal)
     let src_val = if state.rec_source_chosen {
         state
-            .rec_sources
-            .get(state.rec_source_idx)
+            .recording_source()
             .map(|s| s.label.clone())
             .unwrap_or_else(|| "Display 1".into())
     } else {

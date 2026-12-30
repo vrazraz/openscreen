@@ -85,6 +85,28 @@ fn collect_windows_wired_ids(locale: &str) -> BTreeSet<String> {
         wired.insert(id.into());
     }
 
+    hud.open_popover = HudPopoverKind::SourcePicker {
+        tab: openscreen_win::ui_model::HudSourceTab::Screens,
+        record_after_select: false,
+    };
+    hud.sync_popover_layout(&[], 0, &[], 0, &[], 0);
+    let area = hud.popover_items.iter().find(|item| item.id == "hud.pick_region").unwrap();
+    assert_eq!(area.action, HudPopoverAction::PickRegion);
+    let hit = hud.hit_screen(area.rect.x + area.rect.width * 0.5, area.rect.y + area.rect.height * 0.5);
+    assert_eq!(hit.map(|(action, _)| action), Some(
+        openscreen_win::ui_model::HudHitAction::PopoverItem(HudPopoverAction::PickRegion)
+    ));
+    assert!(rect_positive(area.rect));
+    assert!(hud.popover_items.iter().all(|item| {
+        let (a, b) = (area.rect, item.rect);
+        item.id == area.id
+            || a.x + a.width <= b.x || a.y + a.height <= b.y
+            || b.x + b.width <= a.x || b.y + b.height <= a.y
+    }));
+    wired.insert(area.id.clone());
+    hud.open_popover = HudPopoverKind::None;
+    hud.sync_popover_layout(&[], 0, &[], 0, &[], 0);
+
     // Inline HUD update pill between Notes and Language (hidden while recording or managed)
     if rect_positive(hud.update_btn)
         && hud.update_btn.x >= hud.bar_rect.x
@@ -405,6 +427,13 @@ fn collect_windows_wired_ids(locale: &str) -> BTreeSet<String> {
 
     // ── 4. Record Tab ──
     state.mode = EditorWorkspaceMode::Rec;
+    state.dialog = ActiveDialog::RecordSourcePicker;
+    let source_picker = compute_editor_layout(&state, w, h);
+    let area = source_picker.dialog_controls.iter().find(|c| c.id == "rec.pick_region").unwrap();
+    assert_eq!(area.action, InspectorControlAction::PickRecordingRegion);
+    assert!(rect_visible_in(area.rect, w, h));
+    wired.insert(area.id.clone());
+    state.dialog = ActiveDialog::None;
     let rec_layout = compute_editor_layout(&state, w, h);
     assert!(rect_visible_in(rec_layout.rec_preview_rect, w, h));
     assert!(rect_visible_in(rec_layout.rec_settings_card, w, h));
