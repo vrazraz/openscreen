@@ -82,6 +82,10 @@
 		"stop": "Stop and save the recording",
 		"saving": "Saving..."
 	},
+	"tray": {
+		"openStudio": "Open Studio",
+		"notes": "Notes"
+	},
 	"language": "Language",
 	"languageWithName": "Language: {{language}}",
 	"systemLanguagePrompt": {

@@ -42,6 +42,8 @@ pub enum PlatformScope {
     All,
     /// Required on Windows and macOS (Linux uses the desktop portal / omits desktop icon toggle).
     WinAndMacos,
+    /// Windows exposes these controls in the notification area instead.
+    MacosAndLinux,
     /// macOS-specific surface or control (e.g. TCC Permissions window).
     MacosOnly,
     /// Linux-specific control (e.g. PipeWire OS-muted unmute prompt).
@@ -55,6 +57,7 @@ impl PlatformScope {
         match self {
             PlatformScope::All => true,
             PlatformScope::WinAndMacos => matches!(platform, UiPlatform::Windows | UiPlatform::Macos),
+            PlatformScope::MacosAndLinux => matches!(platform, UiPlatform::Macos | UiPlatform::Linux),
             PlatformScope::MacosOnly => matches!(platform, UiPlatform::Macos),
             PlatformScope::LinuxOnly => matches!(platform, UiPlatform::Linux),
             PlatformScope::WindowsOnly => matches!(platform, UiPlatform::Windows),
@@ -264,10 +267,10 @@ pub fn canonical_ui_spec() -> UiSpecDocument {
                 ctrl("hud.restart_btn", "Bar", "Restart take", Some("hud.restart"), Button, All, &[WhenRecording], &[], None),
                 ctrl("hud.cancel_btn", "Bar", "Cancel take", Some("hud.cancel"), Button, All, &[WhenRecording], &[], None),
                 ctrl("hud.marker_btn", "Bar", "Add timeline marker", Some("launch.tooltips.addTimelineMarker"), Button, All, &[WhenRecording], &[], Some("PR #1575 mid-recording flag button with count badge")),
-                ctrl("hud.studio_btn", "Bar", "Open Studio", Some("hud.openStudio"), Button, All, &[WhenIdle], &[], None),
-                ctrl("hud.notes_btn", "Bar", "Speaker notes", Some("hud.notes"), Button, All, &[Always], &[], None),
-                ctrl("hud.update_btn", "Bar", "Update available pill", None, Button, All, &[WhenIdle, WhenUpdateReady, NotManagedChannel], &[], Some("Inline before Language; never installs on quit")),
-                ctrl("hud.lang_menu", "Bar", "Language selector", None, Menu, All, &[Always], &["18 locales"], None),
+                ctrl("hud.studio_btn", "Bar", "Open Studio", Some("hud.openStudio"), Button, MacosAndLinux, &[WhenIdle], &[], None),
+                ctrl("hud.notes_btn", "Bar", "Speaker notes", Some("hud.notes"), Button, MacosAndLinux, &[Always], &[], None),
+                ctrl("hud.update_btn", "Bar", "Update available pill", None, Button, All, &[WhenIdle, WhenUpdateReady, NotManagedChannel], &[], Some("Inline when ready. Installation requires a click.")),
+                ctrl("hud.lang_menu", "Bar", "Language selector", None, Menu, MacosAndLinux, &[Always], &["18 locales"], None),
                 ctrl("hud.hide_btn", "Bar", "Hide recording bar", Some("hud.hide"), Button, All, &[Always], &[], None),
                 ctrl("hud.quit_btn", "Bar", "Quit OpenScreen", Some("hud.quit"), Button, All, &[Always], &[], None),
                 // Device Settings Popover
@@ -302,7 +305,7 @@ pub fn canonical_ui_spec() -> UiSpecDocument {
                 ctrl("menu.shortcuts", "Wordmark Menu", "Keyboard shortcuts", None, Button, All, &[Always], &[], None),
                 ctrl("menu.ai_settings", "Wordmark Menu", "AI Settings", None, Button, All, &[Always], &[], None),
                 ctrl("menu.theme_toggle", "Wordmark Menu", "Dark / Light theme", None, Toggle, All, &[Always], &["Dark", "Light"], None),
-                ctrl("menu.lang_submenu", "Wordmark Menu", "Language submenu", None, Menu, All, &[Always], &["18 locales"], None),
+                ctrl("menu.lang_submenu", "Wordmark Menu", "Language submenu", None, Menu, MacosAndLinux, &[Always], &["18 locales"], None),
                 ctrl("menu.permissions", "Wordmark Menu", "Permissions…", None, Button, MacosOnly, &[Always], &[], None),
                 ctrl("menu.check_updates", "Wordmark Menu", "Check for Updates", None, Button, All, &[WhenIdle, NotManagedChannel], &[], Some("Must be hidden on Store/Flatpak/Snap/Nix and while recording")),
                 ctrl("menu.about", "Wordmark Menu", "About OpenScreen", None, Button, All, &[Always], &[], None),
@@ -469,6 +472,9 @@ pub fn canonical_ui_spec() -> UiSpecDocument {
             controls: vec![
                 ctrl("tray.stop_recording", "Recording Menu", "Stop Recording", None, Button, All, &[WhenRecording], &[], None),
                 ctrl("tray.open", "Idle Menu", "Open OpenScreen", None, Button, All, &[WhenIdle], &[], None),
+                ctrl("tray.open_studio", "Idle Menu", "Open Studio", Some("launch.tray.openStudio"), Button, WindowsOnly, &[WhenIdle], &[], None),
+                ctrl("tray.notes", "Tray Menu", "Speaker notes", Some("launch.tray.notes"), Toggle, WindowsOnly, &[Always], &[], None),
+                ctrl("tray.language", "Tray Menu", "Language selector", Some("launch.language"), Menu, WindowsOnly, &[Always], &["18 locales"], None),
                 ctrl("tray.recordings_folder", "Idle Menu", "Open Recordings Folder & Reveal Latest Recording", Some("common.actions.openRecordingsFolder"), Button, All, &[WhenIdle], &[], None),
                 ctrl("tray.update_now", "Idle Menu", "Update to vX.Y.Z", None, Button, All, &[WhenIdle, WhenUpdateReady, NotManagedChannel], &[], None),
                 ctrl("tray.check_updates", "Idle Menu", "Check for Updates", None, Button, All, &[WhenIdle, NotManagedChannel], &[], None),

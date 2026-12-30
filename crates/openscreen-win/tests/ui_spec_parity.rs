@@ -72,9 +72,6 @@ fn collect_windows_wired_ids(locale: &str) -> BTreeSet<String> {
         ("hud.device_settings_btn", hud.device_settings_btn),
         ("hud.cursor_mode_toggle", hud.cursor_btn),
         ("hud.record_btn", hud.record_btn),
-        ("hud.studio_btn", hud.studio_btn),
-        ("hud.notes_btn", hud.notes_btn),
-        ("hud.lang_menu", hud.locale_btn),
         ("hud.hide_btn", hud.hide_btn),
         ("hud.quit_btn", hud.close_btn),
     ] {
@@ -107,14 +104,14 @@ fn collect_windows_wired_ids(locale: &str) -> BTreeSet<String> {
     hud.open_popover = HudPopoverKind::None;
     hud.sync_popover_layout(&[], 0, &[], 0, &[], 0);
 
-    // Inline HUD update pill between Notes and Language (hidden while recording or managed)
+    // Inline HUD update pill between Record and Hide (hidden while recording or managed)
     if rect_positive(hud.update_btn)
         && hud.update_btn.x >= hud.bar_rect.x
         && hud.update_btn.x + hud.update_btn.width <= hud.bar_rect.x + hud.bar_rect.width
         && hud.update_btn.y >= hud.bar_rect.y
         && hud.update_btn.y + hud.update_btn.height <= hud.bar_rect.y + hud.bar_rect.height
-        && hud.notes_btn.x + hud.notes_btn.width < hud.update_btn.x
-        && hud.update_btn.x + hud.update_btn.width < hud.locale_btn.x
+        && hud.record_btn.x + hud.record_btn.width < hud.update_btn.x
+        && hud.update_btn.x + hud.update_btn.width < hud.hide_btn.x
     {
         hud.managed_install_channel = true;
         hud.recompute_layout();
@@ -313,7 +310,6 @@ fn collect_windows_wired_ids(locale: &str) -> BTreeSet<String> {
             AppMenuAction::OpenShortcuts => Some("menu.shortcuts"),
             AppMenuAction::OpenSettings => Some("menu.ai_settings"),
             AppMenuAction::ToggleTheme => Some("menu.theme_toggle"),
-            AppMenuAction::ToggleLanguageSubmenu => Some("menu.lang_submenu"),
             AppMenuAction::CheckForUpdates => Some("menu.check_updates"),
             AppMenuAction::ShowAbout => Some("menu.about"),
             AppMenuAction::SaveDiagnostics => Some("menu.save_diagnostics"),
@@ -1405,6 +1401,9 @@ fn collect_windows_wired_ids(locale: &str) -> BTreeSet<String> {
     for id in [
         "tray.stop_recording",
         "tray.open",
+        "tray.open_studio",
+        "tray.notes",
+        "tray.language",
         "tray.recordings_folder",
         "tray.update_now",
         "tray.check_updates",

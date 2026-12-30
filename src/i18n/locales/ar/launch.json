@@ -77,6 +77,10 @@
 		"stop": "أوقف التسجيل واحفظه",
 		"saving": "جاري الحفظ..."
 	},
+	"tray": {
+		"openStudio": "فتح الاستوديو",
+		"notes": "الملاحظات"
+	},
 	"language": "اللغة",
 	"languageWithName": "اللغة: {{language}}",
 	"systemLanguagePrompt": {

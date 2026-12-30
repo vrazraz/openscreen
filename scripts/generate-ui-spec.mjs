@@ -347,6 +347,7 @@ for (const g of spec.knownGaps) {
 
 function applies(scope, os) {
   if (scope === "all") return true;
+  if (scope === "macos_and_linux") return os === "macos" || os === "linux";
   if (scope === "win_and_macos") return os === "windows" || os === "macos";
   if (scope === "macos_only") return os === "macos";
   if (scope === "linux_only") return os === "linux";

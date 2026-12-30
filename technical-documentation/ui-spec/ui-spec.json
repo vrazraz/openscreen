@@ -199,7 +199,7 @@
           "label": "Open Studio",
           "i18nKey": "hud.openStudio",
           "kind": "button",
-          "scope": "all",
+          "scope": "macos_and_linux",
           "visibility": [
             "when_idle"
           ]
@@ -210,7 +210,7 @@
           "label": "Speaker notes",
           "i18nKey": "hud.notes",
           "kind": "button",
-          "scope": "all",
+          "scope": "macos_and_linux",
           "visibility": [
             "always"
           ]
@@ -226,14 +226,14 @@
             "when_update_ready",
             "not_managed_channel"
           ],
-          "notes": "Inline before Language; never installs on quit"
+          "notes": "Inline when ready. Installation requires a click."
         },
         {
           "id": "hud.lang_menu",
           "group": "Bar",
           "label": "Language selector",
           "kind": "menu",
-          "scope": "all",
+          "scope": "macos_and_linux",
           "visibility": [
             "always"
           ],
@@ -519,7 +519,7 @@
           "group": "Wordmark Menu",
           "label": "Language submenu",
           "kind": "menu",
-          "scope": "all",
+          "scope": "macos_and_linux",
           "visibility": [
             "always"
           ],
@@ -1899,6 +1899,42 @@
           "scope": "all",
           "visibility": [
             "when_idle"
+          ]
+        },
+        {
+          "id": "tray.open_studio",
+          "group": "Idle Menu",
+          "label": "Open Studio",
+          "i18nKey": "launch.tray.openStudio",
+          "kind": "button",
+          "scope": "windows_only",
+          "visibility": [
+            "when_idle"
+          ]
+        },
+        {
+          "id": "tray.notes",
+          "group": "Tray Menu",
+          "label": "Speaker notes",
+          "i18nKey": "launch.tray.notes",
+          "kind": "toggle",
+          "scope": "windows_only",
+          "visibility": [
+            "always"
+          ]
+        },
+        {
+          "id": "tray.language",
+          "group": "Tray Menu",
+          "label": "Language selector",
+          "i18nKey": "launch.language",
+          "kind": "menu",
+          "scope": "windows_only",
+          "visibility": [
+            "always"
+          ],
+          "options": [
+            "18 locales"
           ]
         },
         {

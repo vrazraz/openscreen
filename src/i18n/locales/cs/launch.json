@@ -82,6 +82,10 @@
 		"stop": "Zastavit a uložit nahrávku",
 		"saving": "Ukládání..."
 	},
+	"tray": {
+		"openStudio": "Otevřít studio",
+		"notes": "Poznámky"
+	},
 	"language": "Jazyk",
 	"languageWithName": "Jazyk: {{language}}",
 	"systemLanguagePrompt": {

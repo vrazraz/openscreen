@@ -82,6 +82,10 @@
 		"stop": "Opname stoppen en opslaan",
 		"saving": "Opslaan…"
 	},
+	"tray": {
+		"openStudio": "Studio openen",
+		"notes": "Notities"
+	},
 	"language": "Taal",
 	"languageWithName": "Taal: {{language}}",
 	"systemLanguagePrompt": {

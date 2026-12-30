@@ -77,6 +77,10 @@
 		"stop": "Остановить и сохранить запись",
 		"saving": "Сохранение..."
 	},
+	"tray": {
+		"openStudio": "Открыть студию",
+		"notes": "Заметки"
+	},
 	"language": "Язык",
 	"languageWithName": "Язык: {{language}}",
 	"systemLanguagePrompt": {

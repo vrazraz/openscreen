@@ -82,6 +82,10 @@
 		"stop": "Aufnahme stoppen und speichern",
 		"saving": "Wird gespeichert…"
 	},
+	"tray": {
+		"openStudio": "Studio öffnen",
+		"notes": "Notizen"
+	},
 	"language": "Sprache",
 	"languageWithName": "Sprache: {{language}}",
 	"systemLanguagePrompt": {

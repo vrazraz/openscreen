@@ -82,6 +82,10 @@
 		"stop": "توقف ضبط و ذخیرهٔ آن",
 		"saving": "در حال ذخیره…"
 	},
+	"tray": {
+		"openStudio": "باز کردن استودیو",
+		"notes": "یادداشت‌ها"
+	},
 	"language": "زبان",
 	"languageWithName": "زبان فعلی {{language}}",
 	"systemLanguagePrompt": {

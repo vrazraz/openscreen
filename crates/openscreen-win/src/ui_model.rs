@@ -820,8 +820,6 @@ pub enum AppMenuAction {
     OpenSettings,
     ToggleNotes,
     ToggleTheme,
-    ToggleLanguageSubmenu,
-    SelectLocale(&'static str),
     UpdateAvailable,
     CheckForUpdates,
     ShowAbout,
@@ -1926,7 +1924,6 @@ pub enum HudPopoverKind {
         record_after_select: bool,
     },
     DeviceSettings,
-    LanguageMenu,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -1944,7 +1941,6 @@ pub enum HudPopoverAction {
     ToggleKeystrokes,
     ToggleEchoCancellation,
     CheckForUpdates,
-    SelectLocale(String),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -1987,7 +1983,6 @@ pub enum HudHitAction {
     AddMarker,
     OpenStudio,
     ToggleNotes,
-    ToggleLanguageMenu,
     HideHud,
     CloseHud,
     UpdateAvailable,
@@ -2039,9 +2034,7 @@ pub struct HudPilotState {
     pub marker_count: usize,
     pub source_chosen: bool,
     pub region_active: bool,
-    pub notes_open: bool,
     pub source_label: String,
-    pub locale_label: String,
     pub active_locale: String,
     pub mic_level: f32,
     pub camera_quality: String,
@@ -2063,7 +2056,7 @@ pub struct HudPilotState {
     pub hover_rect: Option<RectF>,
     /// Full transparent DirectComposition overlay window rect in virtual screen coordinates (`906×694`).
     pub bounds: RectF,
-    /// Painted HUD pill bar rect in screen coordinates (`666×54` horizontal idle at local `(120, 620)`).
+    /// Painted HUD pill in screen coordinates.
     pub bar_rect: RectF,
     pub dividers: Vec<RectF>,
     pub drag_btn: RectF,
@@ -2077,13 +2070,10 @@ pub struct HudPilotState {
     pub device_settings_btn: RectF,
     pub cursor_btn: RectF,
     pub record_btn: RectF,
-    pub studio_btn: RectF,
     pub pause_btn: RectF,
     pub restart_btn: RectF,
     pub cancel_btn: RectF,
     pub marker_btn: RectF,
-    pub notes_btn: RectF,
-    pub locale_btn: RectF,
     pub hide_btn: RectF,
     pub close_btn: RectF,
     pub available_update_version: Option<String>,
@@ -2099,8 +2089,7 @@ pub struct HudPilotState {
 }
 
 impl HudPilotState {
-    /// Bottom-centered transparent `906×694` HUD overlay anchored to the primary monitor work area,
-    /// placing the `666×54` idle bar at local `(120, 620)` matching Legacy `01_hud.png` to the pixel.
+    /// Bottom-centered transparent HUD overlay anchored to the primary monitor work area.
     pub fn bottom_centered(screen_w: f32, screen_h: f32, content_protection_enabled: bool) -> Self {
         Self::bottom_centered_in_work_area(0.0, 0.0, screen_w, screen_h, content_protection_enabled)
     }
@@ -2148,9 +2137,7 @@ impl HudPilotState {
             marker_count: 0,
             source_chosen: false,
             region_active: false,
-            notes_open: false,
             source_label: "Screen".into(),
-            locale_label: "EN".into(),
             active_locale: "en".into(),
             mic_level: 0.0,
             camera_quality: "2160p".into(),
@@ -2184,13 +2171,10 @@ impl HudPilotState {
             device_settings_btn: zero,
             cursor_btn: zero,
             record_btn: zero,
-            studio_btn: zero,
             pause_btn: zero,
             restart_btn: zero,
             cancel_btn: zero,
             marker_btn: zero,
-            notes_btn: zero,
-            locale_btn: zero,
             hide_btn: zero,
             close_btn: zero,
             available_update_version: None,
@@ -2249,15 +2233,9 @@ impl HudPilotState {
             .to_string()
     }
 
-    /// Update the HUD's active locale, short badge label, default `"Screen"` label (when no source
-    /// has been explicitly chosen yet), and re-layout horizontal controls for LTR/RTL direction.
+    /// Translate the default source label and re-layout controls for the new text direction.
     pub fn set_locale(&mut self, locale: &str) {
         self.active_locale = locale.to_string();
-        self.locale_label = locale
-            .split('-')
-            .next()
-            .unwrap_or("en")
-            .to_ascii_uppercase();
         if !self.source_chosen {
             self.source_label = self.tr("launch.sourceSelector.defaultSourceName", "Screen");
         }
@@ -2287,7 +2265,7 @@ impl HudPilotState {
     }
 
     /// Subtle scrollbar thumb rect (screen coordinates) when the active HUD popover's content
-    /// exceeds its scroll viewport (`DeviceSettings`, `SourcePicker`, `LanguageMenu`).
+    /// exceeds its scroll viewport.
     pub fn popover_scrollbar_rects(&self) -> Option<(RectF, RectF)> {
         let pr = self.popover_rect?;
         let viewport = match self.open_popover {
@@ -2297,12 +2275,6 @@ impl HudPilotState {
                 y: pr.y + 82.0,
                 width: (pr.width - 4.0).max(2.0),
                 height: (pr.height - 90.0).max(2.0),
-            },
-            HudPopoverKind::LanguageMenu => RectF {
-                x: pr.x + 2.0,
-                y: pr.y + 6.0,
-                width: (pr.width - 4.0).max(2.0),
-                height: (pr.height - 12.0).max(2.0),
             },
             HudPopoverKind::None => return None,
         };
@@ -2382,12 +2354,9 @@ impl HudPilotState {
             &mut self.device_settings_btn,
             &mut self.cursor_btn,
             &mut self.record_btn,
-            &mut self.studio_btn,
             &mut self.pause_btn,
             &mut self.restart_btn,
             &mut self.cancel_btn,
-            &mut self.notes_btn,
-            &mut self.locale_btn,
             &mut self.hide_btn,
             &mut self.close_btn,
             &mut self.update_btn,
@@ -2518,8 +2487,7 @@ impl HudPilotState {
         }
     }
 
-    /// Recompute exact bar geometry across Horizontal Idle (`666×54` matching `01_hud.png`),
-    /// Horizontal Recording (`Stop+timer` pill + Pause/Restart/Cancel + Notes), and Vertical H↔V.
+    /// Lay out capture controls and window actions in both bar orientations.
     pub fn recompute_layout(&mut self) {
         let zero = RectF { x: 0.0, y: 0.0, width: 0.0, height: 0.0 };
         let prev_bar = self.bar_rect;
@@ -2538,9 +2506,9 @@ impl HudPilotState {
                 0.0
             };
             let cam_extra = if show_cam_eye { 34.0 } else { 0.0 };
-            let rec_extra = if active_take { 148.0 } else { 0.0 };
-            let upd_extra = if show_update { 108.0 } else { 0.0 };
-            let bar_w = 666.0 + src_extra + cam_extra + rec_extra + upd_extra;
+            let capture_end = if active_take { 616.0 } else { 428.0 } + src_extra + cam_extra;
+            let actions_x = capture_end + if show_update { 118.0 } else { 10.0 };
+            let bar_w = actions_x + 80.0;
             let bar_h = 54.0;
             let (bx, by) = if self.bar_pinned && prev_bar.width > 0.0 {
                 (prev_bar.x.round(), prev_bar.y.round())
@@ -2590,39 +2558,25 @@ impl HudPilotState {
 
             if active_take {
                 self.record_btn = RectF { x: bx + 394.0 + ox, y: by + 10.0, width: 82.0, height: 34.0 };
-                self.studio_btn = zero;
                 self.pause_btn = RectF { x: bx + 482.0 + ox, y: by + 11.0, width: 32.0, height: 32.0 };
                 self.restart_btn = RectF { x: bx + 516.0 + ox, y: by + 11.0, width: 32.0, height: 32.0 };
                 self.cancel_btn = RectF { x: bx + 550.0 + ox, y: by + 11.0, width: 32.0, height: 32.0 };
                 self.marker_btn = RectF { x: bx + 584.0 + ox, y: by + 11.0, width: 32.0, height: 32.0 };
-                self.notes_btn = RectF { x: bx + 619.0 + ox, y: by + 10.0, width: 34.0, height: 34.0 };
-                push_div(&mut self.dividers, 658.5 + ox);
-                self.update_btn = zero;
-                self.locale_btn = RectF { x: bx + 666.0 + ox, y: by + 10.0, width: 58.0, height: 34.0 };
-                push_div(&mut self.dividers, 729.5 + ox);
-                self.hide_btn = RectF { x: bx + 734.0 + ox, y: by + 10.0, width: 32.0, height: 34.0 };
-                self.close_btn = RectF { x: bx + 770.0 + ox, y: by + 10.0, width: 34.0, height: 34.0 };
             } else {
                 self.record_btn = RectF { x: bx + 394.0 + ox, y: by + 10.0, width: 34.0, height: 34.0 };
-                self.studio_btn = RectF { x: bx + 433.0 + ox, y: by + 10.0, width: 34.0, height: 34.0 };
                 self.pause_btn = zero;
                 self.restart_btn = zero;
                 self.cancel_btn = zero;
                 self.marker_btn = zero;
-                self.notes_btn = RectF { x: bx + 471.0 + ox, y: by + 10.0, width: 34.0, height: 34.0 };
-                push_div(&mut self.dividers, 510.5 + ox);
-                if show_update {
-                    self.update_btn =
-                        RectF { x: bx + 518.0 + ox, y: by + 11.0, width: 102.0, height: 32.0 };
-                } else {
-                    self.update_btn = zero;
-                }
-                let uox = ox + upd_extra;
-                self.locale_btn = RectF { x: bx + 518.0 + uox, y: by + 10.0, width: 58.0, height: 34.0 };
-                push_div(&mut self.dividers, 581.5 + uox);
-                self.hide_btn = RectF { x: bx + 586.0 + uox, y: by + 10.0, width: 32.0, height: 34.0 };
-                self.close_btn = RectF { x: bx + 622.0 + uox, y: by + 10.0, width: 34.0, height: 34.0 };
             }
+            self.update_btn = if show_update {
+                RectF { x: bx + capture_end + 6.0, y: by + 11.0, width: 102.0, height: 32.0 }
+            } else {
+                zero
+            };
+            push_div(&mut self.dividers, actions_x - 4.5);
+            self.hide_btn = RectF { x: bx + actions_x, y: by + 10.0, width: 32.0, height: 34.0 };
+            self.close_btn = RectF { x: bx + actions_x + 36.0, y: by + 10.0, width: 34.0, height: 34.0 };
             // Mirror horizontal HUD controls for RTL locales (Persian/Arabic) so the floating
             // recording bar flips cleanly right-to-left in lockstep with macOS/Linux (`I18N-RTL-FA`).
             if self.is_rtl() {
@@ -2643,14 +2597,11 @@ impl HudPilotState {
                     &mut self.device_settings_btn,
                     &mut self.cursor_btn,
                     &mut self.record_btn,
-                    &mut self.studio_btn,
                     &mut self.pause_btn,
                     &mut self.restart_btn,
                     &mut self.cancel_btn,
                     &mut self.marker_btn,
-                    &mut self.notes_btn,
                     &mut self.update_btn,
-                    &mut self.locale_btn,
                     &mut self.hide_btn,
                     &mut self.close_btn,
                 ] {
@@ -2664,10 +2615,10 @@ impl HudPilotState {
             // Vertical HUD pill layout (`54px` idle / `86px` recording); compact vertical rhythm on
             // short 720p / high-DPI work areas so `close_btn` NEVER overflows `bar_rect` or screen!
             let bar_w = if active_take { 86.0 } else { 54.0 };
-            let cam_extra = if show_cam_eye { 34.0 } else { 0.0 };
-            let rec_extra = if active_take { 102.0 } else { 0.0 };
+            let cam_extra = if show_cam_eye { 32.0 } else { 0.0 };
+            let rec_extra = if active_take { 131.0 } else { 0.0 };
             let upd_extra = if show_update { 35.0 } else { 0.0 };
-            let nominal_h = 533.0_f32 + cam_extra + rec_extra + upd_extra;
+            let nominal_h = 413.0_f32 + cam_extra + rec_extra + upd_extra;
             let max_bar_h = (self.bounds.height - 20.0).max(320.0);
             let scale_v = (max_bar_h / nominal_h).clamp(0.72, 1.0);
             let sv = |v: f32| (v * scale_v).round().max(1.0);
@@ -2739,7 +2690,6 @@ impl HudPilotState {
             if active_take {
                 self.record_btn = RectF { x: cx_btn(74.0), y: cy, width: 74.0, height: sv(32.0) };
                 cy += sv(36.0);
-                self.studio_btn = zero;
                 self.pause_btn = RectF { x: cx_btn(32.0), y: cy, width: 32.0, height: sv(30.0) };
                 cy += sv(33.0);
                 self.restart_btn = RectF { x: cx_btn(32.0), y: cy, width: 32.0, height: sv(30.0) };
@@ -2751,25 +2701,17 @@ impl HudPilotState {
             } else {
                 self.record_btn = RectF { x: cx_btn(34.0), y: cy, width: 34.0, height: sv(34.0) };
                 cy += sv(38.0);
-                self.studio_btn = RectF { x: cx_btn(34.0), y: cy, width: 34.0, height: sv(32.0) };
-                cy += sv(36.0);
                 self.pause_btn = zero;
                 self.restart_btn = zero;
                 self.cancel_btn = zero;
                 self.marker_btn = zero;
             }
-            self.notes_btn = RectF { x: cx_btn(34.0), y: cy, width: 34.0, height: sv(30.0) };
-            cy += sv(35.0);
-            self.dividers.push(RectF { x: cx_btn(22.0), y: cy, width: 22.0, height: 1.0 });
-            cy += sv(6.0);
             if show_update {
                 self.update_btn = RectF { x: cx_btn(34.0), y: cy, width: 34.0, height: sv(30.0) };
                 cy += sv(35.0);
             } else {
                 self.update_btn = zero;
             }
-            self.locale_btn = RectF { x: cx_btn(34.0), y: cy, width: 34.0, height: sv(30.0) };
-            cy += sv(35.0);
             self.dividers.push(RectF { x: cx_btn(22.0), y: cy, width: 22.0, height: 1.0 });
             cy += sv(6.0);
             self.hide_btn = RectF { x: cx_btn(32.0), y: cy, width: 32.0, height: sv(28.0) };
@@ -3188,42 +3130,6 @@ impl HudPilotState {
                     });
                 }
             }
-            HudPopoverKind::LanguageMenu => {
-                let pw = 220.0_f32;
-                let ph = 320.0_f32;
-                let mut pr = anchor_box(self.bounds, self.bar_rect, self.vertical_layout, pw, ph);
-                if !self.vertical_layout {
-                    // Align above Language button cleanly
-                    pr.x = safe_clamp_pos(
-                        self.locale_btn.x + self.locale_btn.width * 0.5 - pw * 0.5,
-                        self.bounds.x + 8.0,
-                        self.bounds.x + self.bounds.width - pw - 8.0,
-                    )
-                    .round();
-                }
-                self.popover_rect = Some(pr);
-                let row_h = 30.0_f32;
-                self.popover_content_h = (crate::theme::SUPPORTED_LOCALES.len() as f32) * row_h + 12.0;
-                let max_scroll = (self.popover_content_h - (pr.height - 12.0)).max(0.0);
-                self.popover_scroll_y = self.popover_scroll_y.clamp(0.0, max_scroll);
-
-                for (i, &code) in crate::theme::SUPPORTED_LOCALES.iter().enumerate() {
-                    let ry = pr.y + 6.0 + (i as f32) * row_h - self.popover_scroll_y;
-                    if ry + row_h < pr.y + 4.0 || ry > pr.y + pr.height - 4.0 {
-                        continue;
-                    }
-                    let native_name = locale_display_name(code);
-                    self.popover_items.push(HudPopoverItem {
-                        id: format!("hud.pop.lang.{code}"),
-                        label: native_name.into(),
-                        sublabel: code.to_ascii_uppercase(),
-                        rect: RectF { x: pr.x + 6.0, y: ry, width: pr.width - 12.0, height: 28.0 },
-                        active: self.active_locale == code,
-                        kind: HudPopoverItemKind::RadioRow,
-                        action: HudPopoverAction::SelectLocale(code.into()),
-                    });
-                }
-            }
         }
     }
 
@@ -3285,11 +3191,6 @@ impl HudPilotState {
             if self.marker_btn.width > 0.0 && self.marker_btn.contains(gx, gy) {
                 return Some((HudHitAction::AddMarker, self.marker_btn));
             }
-        } else if self.studio_btn.contains(gx, gy) {
-            return Some((HudHitAction::OpenStudio, self.studio_btn));
-        }
-        if self.notes_btn.contains(gx, gy) {
-            return Some((HudHitAction::ToggleNotes, self.notes_btn));
         }
         if self.close_btn.contains(gx, gy) {
             return Some((HudHitAction::CloseHud, self.close_btn));
@@ -3321,9 +3222,6 @@ impl HudPilotState {
         if self.cursor_btn.contains(gx, gy) {
             return Some((HudHitAction::ToggleCursor, self.cursor_btn));
         }
-        if self.locale_btn.contains(gx, gy) {
-            return Some((HudHitAction::ToggleLanguageMenu, self.locale_btn));
-        }
         if self.drag_btn.contains(gx, gy) || (!locked && self.bar_rect.contains(gx, gy)) || self.bar_rect.contains(gx, gy) {
             return Some((HudHitAction::DragBar, self.drag_btn));
         }
@@ -3351,7 +3249,6 @@ impl HudPilotState {
                 | HudHitAction::ToggleCamera
                 | HudHitAction::OpenDeviceSettings
                 | HudHitAction::ToggleCursor
-                | HudHitAction::ToggleLanguageMenu
                 | HudHitAction::OpenStudio
         )
     }
@@ -3459,9 +3356,6 @@ impl HudPilotState {
             }
             HudHitAction::OpenStudio => self.tr("launch.tooltips.openStudio", "Open Studio"),
             HudHitAction::ToggleNotes => self.tr("launch.tooltips.openNotes", "Speaker notes"),
-            HudHitAction::ToggleLanguageMenu => self
-                .tr("launch.languageWithName", "Language: {{language}}")
-                .replace("{{language}}", locale_display_name(&self.active_locale)),
             HudHitAction::HideHud => self.tr("launch.tooltips.hideHUDTip", "Hide recording bar"),
             HudHitAction::CloseHud => self.tr("launch.tooltips.closeApp", "Quit OpenScreen"),
             HudHitAction::UpdateAvailable => format_update_available_label(
@@ -3511,6 +3405,13 @@ impl HudPilotState {
 }
 
 pub fn locale_display_name(code: &str) -> &'static str {
+    match code {
+        "zh-CN" => return "简体中文",
+        "zh-TW" => return "繁體中文",
+        "pt-BR" => return "Português (Brasil)",
+        "vi" => return "Tiếng Việt",
+        _ => {}
+    }
     match code.split('-').next().unwrap_or("en") {
         "ar" => "العربية",
         "cs" => "Čeština",
@@ -4533,8 +4434,6 @@ pub struct EditorPilotState {
     pub lut_intensity_pct: f32,
     pub aspect_ratio: String,
     pub format_follow_cursor: bool,
-    pub app_menu_lang_open: bool,
-    pub app_menu_lang_scroll: f32,
     pub app_menu_focus_idx: Option<usize>,
     pub help_popover_open: bool,
     pub settings_sync_help_open: bool,
@@ -5303,8 +5202,6 @@ impl EditorPilotState {
             lut_intensity_pct,
             aspect_ratio,
             format_follow_cursor,
-            app_menu_lang_open: false,
-            app_menu_lang_scroll: 0.0,
             app_menu_focus_idx: None,
             help_popover_open: false,
             settings_sync_help_open: false,
@@ -15988,29 +15885,9 @@ pub fn compute_editor_layout(state: &EditorPilotState, width: f32, height: f32) 
         (None, None, None)
     };
 
-    // ── AppMenu Popover (exact v2.5.0 EditorTopBar.tsx + inline scrollable locale list) ─
+    // App menu popover
     let (app_menu_panel, app_menu_items) = if state.app_menu_open {
         let my = tokens.topbar_h - 6.0;
-        let lang_name = match state.locale.split('-').next().unwrap_or("en") {
-            "ar" => "عربي",
-            "cs" => "Čeština",
-            "de" => "Deutsch",
-            "es" => "Español",
-            "fa" => "فارسی",
-            "fr" => "Français",
-            "hi" => "हिन्दी",
-            "id" => "Bahasa Indonesia",
-            "it" => "Italiano",
-            "ja" => "日本語",
-            "ko" => "한국어",
-            "nl" => "Nederlands",
-            "pl" => "Polski",
-            "pt" => "Português",
-            "ru" => "Русский",
-            "tr" => "Türkçe",
-            "zh" => "中文",
-            _ => "English",
-        };
         let mut entries: Vec<(AppMenuAction, String, bool)> = vec![
             (
                 AppMenuAction::NewProject,
@@ -16063,60 +15940,9 @@ pub fn compute_editor_layout(state: &EditorPilotState, width: f32, height: f32) 
                 } else {
                     state.tr("editor.topbar.switchToDarkTheme", "Switch to dark theme").to_string()
                 },
-                false,
-            ),
-            (
-                AppMenuAction::ToggleLanguageSubmenu,
-                format!(
-                    "{}\t{}",
-                    state.tr("editor.topbar.changeLanguage", "Change language"),
-                    lang_name
-                ),
-                !state.app_menu_lang_open,
+                true,
             ),
         ];
-        let has_update_row = !state.install_channel.platform_owns_updates()
-            && state.available_update_version.is_some();
-        let has_check_updates_row = !state.install_channel.platform_owns_updates();
-        if state.app_menu_lang_open {
-            const LOCALE_LABELS: &[(&str, &str)] = &[
-                ("en", "English"),
-                ("ar", "عربي"),
-                ("cs", "Čeština"),
-                ("de", "Deutsch"),
-                ("es", "Español"),
-                ("fa", "فارسی"),
-                ("fr", "Français"),
-                ("hi", "हिन्दी"),
-                ("id", "Bahasa Indonesia"),
-                ("it", "Italiano"),
-                ("ja", "日本語"),
-                ("ko", "한국어"),
-                ("nl", "Nederlands"),
-                ("pl", "Polski"),
-                ("pt", "Português"),
-                ("ru", "Русский"),
-                ("tr", "Türkçe"),
-                ("zh", "中文"),
-            ];
-            let base_rows = entries.len()
-                + usize::from(has_update_row)
-                + usize::from(has_check_updates_row)
-                + 4;
-            let base_h = (base_rows as f32) * 31.0 + 40.0;
-            let avail_h = (h - my - 8.0).max(240.0);
-            let visible_count = (((avail_h - base_h).max(0.0) / 29.0).floor() as usize).clamp(3, 7);
-            let max_start = LOCALE_LABELS.len().saturating_sub(visible_count);
-            let start = (state.app_menu_lang_scroll.round() as usize).min(max_start);
-            let slice = &LOCALE_LABELS[start..(start + visible_count).min(LOCALE_LABELS.len())];
-            for (idx, &(code, label)) in slice.iter().enumerate() {
-                entries.push((
-                    AppMenuAction::SelectLocale(code),
-                    label.to_string(),
-                    idx + 1 == slice.len(),
-                ));
-            }
-        }
         if !state.install_channel.platform_owns_updates() {
             if let Some(ref ver) = state.available_update_version {
                 entries.push((
@@ -16157,14 +15983,11 @@ pub fn compute_editor_layout(state: &EditorPilotState, width: f32, height: f32) 
                 false,
             ),
         ]);
-        // A translated label and the trailing version or language share a row.
-        // Match the icon, chevron and padding in the menu painter.
-        let mw = entries.iter().map(|(action, label, _)| {
-            let chevron = matches!(action, AppMenuAction::ToggleLanguageSubmenu);
-            let extra = if chevron { 14.0 } else { 0.0 };
+        // Reserve space for a translated label and the trailing version.
+        let mw = entries.iter().map(|(_, label, _)| {
             let (left, right) = label.split_once('\t').unwrap_or((label.as_str(), ""));
             let trailing = if right.is_empty() { 0.0 } else { 10.0 + button_label_width(right) };
-            58.0 + button_label_width(left) + trailing + extra
+            58.0 + button_label_width(left) + trailing
         }).fold(230.0_f32, f32::max).min(w - 16.0);
         let mx = safe_clamp_pos(
             if rtl {
@@ -16177,14 +16000,7 @@ pub fn compute_editor_layout(state: &EditorPilotState, width: f32, height: f32) 
         );
         let nom_rows_h: f32 = entries
             .iter()
-            .map(|(act, _, sep_after)| {
-                let step = if matches!(act, AppMenuAction::SelectLocale(_)) {
-                    29.0
-                } else {
-                    31.0
-                };
-                step + if *sep_after { 8.0 } else { 0.0 }
-            })
+            .map(|(_, _, sep_after)| if *sep_after { 39.0 } else { 31.0 })
             .sum();
         let max_menu_h = (h - my - 8.0).max(180.0);
         let scale_y = if nom_rows_h + 16.0 > max_menu_h {
@@ -16195,11 +16011,8 @@ pub fn compute_editor_layout(state: &EditorPilotState, width: f32, height: f32) 
         let mut cy = my + 8.0;
         let mut items = Vec::with_capacity(entries.len());
         for (act, lbl, sep_after) in entries {
-            let is_sub_locale = matches!(act, AppMenuAction::SelectLocale(_));
             let row_h = (29.0_f32 * scale_y).floor().max(20.0);
-            let step = ((if is_sub_locale { 29.0 } else { 31.0 }) * scale_y)
-                .floor()
-                .max(row_h);
+            let step = (31.0 * scale_y).floor().max(row_h);
             items.push((
                 act,
                 lbl,
@@ -19798,26 +19611,7 @@ pub fn build_hud_uia_tree(hud: &HudPilotState) -> UiAutomationNode {
             hud.marker_btn,
             Some(hud.marker_count.to_string()),
         ));
-    } else {
-        children.push(btn(
-            "hud.openStudio",
-            &hud.tr("launch.tooltips.openStudio", "Open Studio"),
-            hud.studio_btn,
-            None,
-        ));
     }
-    children.push(btn(
-        "hud.notes",
-        &hud.tr("launch.tooltips.openNotes", "Speaker notes"),
-        hud.notes_btn,
-        Some(hud.notes_open.to_string()),
-    ));
-    children.push(btn(
-        "hud.language",
-        &format!("{}: {}", hud.tr("launch.language", "Language"), hud.locale_label),
-        hud.locale_btn,
-        Some(hud.locale_label.clone()),
-    ));
     children.push(btn(
         "hud.hide",
         &hud.tr("launch.tooltips.hideHUD", "Hide recording bar"),
@@ -21991,7 +21785,7 @@ mod zoom_3d_parity_tests {
         // In Persian RTL, scrollbar flips to left edge and all HUD/Device Settings labels localize!
         hud.set_locale("fa");
         assert!(hud.is_rtl());
-        assert_eq!(hud.locale_label, "FA");
+        assert_eq!(hud.active_locale, "fa");
         assert_eq!(hud.source_label, "صفحه‌نمایش");
         assert!(
             hud.drag_btn.x > hud.close_btn.x && hud.source_btn.x > hud.record_btn.x,

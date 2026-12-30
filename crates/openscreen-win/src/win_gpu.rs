@@ -2521,141 +2521,84 @@ impl ZeroCopyGpuPipeline {
                 state.accessibility,
                 true,
             )?;
-            let mut sub_top = f32::INFINITY;
-            let mut sub_bot = f32::NEG_INFINITY;
             let menu_focus_brd = self.make_brush(tokens.brand.with_alpha(0.45))?;
             for (idx, (act, lbl, r, sep_after)) in layout.app_menu_items.iter().enumerate() {
                 let kbd_focused = state.app_menu_focus_idx == Some(idx);
-                if let AppMenuAction::SelectLocale(code) = act {
-                    sub_top = sub_top.min(r.y);
-                    sub_bot = sub_bot.max(r.y + r.height);
-                    let is_cur = state.locale.split('-').next().unwrap_or("en") == *code;
-                    let sub_pill = RectF {
-                        x: r.x + 12.0,
-                        y: r.y,
-                        width: r.width - 24.0,
-                        height: r.height,
-                    };
-                    if is_hov(*r) || kbd_focused {
-                        self.fill_round(sub_pill, r_ctrl, &surface2_b);
-                    }
-                    if kbd_focused {
-                        self.stroke_round(sub_pill, r_ctrl, &menu_focus_brd, 1.0);
-                    }
-                    self.draw_text(
-                        lbl,
-                        RectF {
-                            x: r.x + 22.0,
-                            y: r.y,
-                            width: r.width - 36.0,
-                            height: r.height,
-                        },
-                        12.5,
-                        if is_cur {
-                            DWRITE_FONT_WEIGHT_SEMI_BOLD
+                if is_hov(*r) || kbd_focused {
+                    self.fill_round(*r, r_ctrl, &surface2_b);
+                }
+                if kbd_focused {
+                    self.stroke_round(*r, r_ctrl, &menu_focus_brd, 1.0);
+                }
+                let item_icon = match act {
+                    AppMenuAction::NewProject => VectorIcon::FolderPlus,
+                    AppMenuAction::OpenProject => VectorIcon::FolderOpen,
+                    AppMenuAction::ManageRecordings => VectorIcon::HardDrive,
+                    AppMenuAction::SaveProject | AppMenuAction::SaveProjectAs => VectorIcon::Save,
+                    AppMenuAction::OpenShortcuts => VectorIcon::Keyboard,
+                    AppMenuAction::OpenSettings => VectorIcon::Sparkles,
+                    AppMenuAction::ToggleNotes => VectorIcon::FileText,
+                    AppMenuAction::ToggleTheme => {
+                        if state.theme == ThemeMode::Dark {
+                            VectorIcon::Sun
                         } else {
-                            DWRITE_FONT_WEIGHT_NORMAL
-                        },
-                        FontFamilyKind::Ui,
-                        TextAlignKind::Natural,
-                        if is_cur { tokens.fg_emphasis } else { tokens.fg },
-                        &state.locale,
-                    )?;
-                } else {
-                    if is_hov(*r) || kbd_focused {
-                        self.fill_round(*r, r_ctrl, &surface2_b);
-                    }
-                    if kbd_focused {
-                        self.stroke_round(*r, r_ctrl, &menu_focus_brd, 1.0);
-                    }
-                    let item_icon = match act {
-                        AppMenuAction::NewProject => VectorIcon::FolderPlus,
-                        AppMenuAction::OpenProject => VectorIcon::FolderOpen,
-                        AppMenuAction::ManageRecordings => VectorIcon::HardDrive,
-                        AppMenuAction::SaveProject | AppMenuAction::SaveProjectAs => VectorIcon::Save,
-                        AppMenuAction::OpenShortcuts => VectorIcon::Keyboard,
-                        AppMenuAction::OpenSettings => VectorIcon::Sparkles,
-                        AppMenuAction::ToggleNotes => VectorIcon::FileText,
-                        AppMenuAction::ToggleTheme => {
-                            if state.theme == ThemeMode::Dark {
-                                VectorIcon::Sun
-                            } else {
-                                VectorIcon::Moon
-                            }
+                            VectorIcon::Moon
                         }
-                        AppMenuAction::ToggleLanguageSubmenu => VectorIcon::Languages,
-                        AppMenuAction::UpdateAvailable => VectorIcon::Download,
-                        AppMenuAction::CheckForUpdates => VectorIcon::RefreshCw,
-                        AppMenuAction::ShowAbout => VectorIcon::Info,
-                        AppMenuAction::SaveDiagnostics => VectorIcon::LifeBuoy,
-                        AppMenuAction::StarOnGithub => VectorIcon::Star,
-                        AppMenuAction::OpenExport => VectorIcon::Download,
-                        AppMenuAction::Quit
-                        | AppMenuAction::CloseMenu
-                        | AppMenuAction::SelectLocale(_) => VectorIcon::Close,
-                    };
-                    self.draw_vec_icon(
-                        item_icon,
-                        if layout.rtl {
-                            r.x + r.width - 14.0
-                        } else {
-                            r.x + 14.0
-                        },
-                        r.y + r.height * 0.5,
-                        14.5,
-                        tokens.muted,
-                    );
-                    let (left_lbl, right_lbl) = match lbl.split_once('\t') {
-                        Some((a, b)) => (a, Some(b)),
-                        None => (lbl.as_str(), None),
-                    };
-                    let has_chevron = matches!(act, AppMenuAction::ToggleLanguageSubmenu);
-                    let right_pad = if has_chevron { 22.0 } else { 8.0 };
+                    }
+                    AppMenuAction::UpdateAvailable => VectorIcon::Download,
+                    AppMenuAction::CheckForUpdates => VectorIcon::RefreshCw,
+                    AppMenuAction::ShowAbout => VectorIcon::Info,
+                    AppMenuAction::SaveDiagnostics => VectorIcon::LifeBuoy,
+                    AppMenuAction::StarOnGithub => VectorIcon::Star,
+                    AppMenuAction::OpenExport => VectorIcon::Download,
+                    AppMenuAction::Quit | AppMenuAction::CloseMenu => VectorIcon::Close,
+                };
+                self.draw_vec_icon(
+                    item_icon,
+                    if layout.rtl {
+                        r.x + r.width - 14.0
+                    } else {
+                        r.x + 14.0
+                    },
+                    r.y + r.height * 0.5,
+                    14.5,
+                    tokens.muted,
+                );
+                let (left_lbl, right_lbl) = match lbl.split_once('\t') {
+                    Some((a, b)) => (a, Some(b)),
+                    None => (lbl.as_str(), None),
+                };
+                self.draw_text(
+                    left_lbl,
+                    RectF {
+                        x: r.x + if layout.rtl { 8.0 } else { 32.0 },
+                        y: r.y,
+                        width: r.width - 42.0,
+                        height: r.height,
+                    },
+                    12.5,
+                    DWRITE_FONT_WEIGHT_MEDIUM,
+                    FontFamilyKind::Ui,
+                    TextAlignKind::Natural,
+                    tokens.fg,
+                    &state.locale,
+                )?;
+                if let Some(rl) = right_lbl {
                     self.draw_text(
-                        left_lbl,
+                        rl,
                         RectF {
-                            x: r.x + if layout.rtl { 8.0 } else { 32.0 },
+                            x: r.x + 32.0,
                             y: r.y,
-                            width: r.width - 42.0,
+                            width: r.width - 40.0,
                             height: r.height,
                         },
-                        12.5,
-                        DWRITE_FONT_WEIGHT_MEDIUM,
+                        11.5,
+                        DWRITE_FONT_WEIGHT_NORMAL,
                         FontFamilyKind::Ui,
-                        TextAlignKind::Natural,
-                        tokens.fg,
+                        TextAlignKind::Trailing,
+                        tokens.muted,
                         &state.locale,
                     )?;
-                    if let Some(rl) = right_lbl {
-                        self.draw_text(
-                            rl,
-                            RectF {
-                                x: r.x + 32.0,
-                                y: r.y,
-                                width: r.width - 32.0 - right_pad,
-                                height: r.height,
-                            },
-                            11.5,
-                            DWRITE_FONT_WEIGHT_NORMAL,
-                            FontFamilyKind::Ui,
-                            TextAlignKind::Trailing,
-                            tokens.muted,
-                            &state.locale,
-                        )?;
-                    }
-                    if has_chevron {
-                        self.draw_vec_icon(
-                            if state.app_menu_lang_open {
-                                VectorIcon::ChevronUp
-                            } else {
-                                VectorIcon::ChevronDown
-                            },
-                            r.x + r.width - 11.0,
-                            r.y + r.height * 0.5,
-                            12.0,
-                            tokens.muted,
-                        );
-                    }
                 }
                 if *sep_after {
                     let sy = r.y + r.height + 5.0;
@@ -2667,24 +2610,6 @@ impl ZeroCopyGpuPipeline {
                         None,
                     );
                 }
-            }
-            if state.app_menu_lang_open && sub_bot > sub_top {
-                // Draw subtle inline scrollbar thumb on the right of the expanded 18-locale list
-                let track_h = sub_bot - sub_top;
-                let thumb_h = (track_h * (7.0 / 18.0)).max(24.0);
-                let frac = (state.app_menu_lang_scroll / 11.0).clamp(0.0, 1.0);
-                let thumb_y = sub_top + frac * (track_h - thumb_h);
-                let sb_b = self.make_brush(tokens.fg.with_alpha(0.35))?;
-                self.fill_round(
-                    RectF {
-                        x: menu_rect.x + menu_rect.width - 11.0,
-                        y: thumb_y,
-                        width: 4.0,
-                        height: thumb_h,
-                    },
-                    2.0,
-                    &sb_b,
-                );
             }
         }
 

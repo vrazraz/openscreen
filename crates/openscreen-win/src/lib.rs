@@ -242,7 +242,7 @@ mod tests {
         let hud = HudPilotState::bottom_centered(1920.0, 1080.0, true);
         assert!(!hud.hit_test_interactive(hud.bounds.x + 8.0, hud.bounds.y + 8.0));
         assert!(hud.hit_test_interactive(hud.record_btn.x + 8.0, hud.record_btn.y + 8.0));
-        assert!(hud.hit_test_interactive(hud.studio_btn.x + 12.0, hud.studio_btn.y + 10.0));
+        assert!(hud.hit_test_interactive(hud.hide_btn.x + 12.0, hud.hide_btn.y + 10.0));
 
         // Editor layout + hit-testing + RTL UIA tree
         let mut state = EditorPilotState::new(pilot_sample_doc(), ThemeMode::Dark, "ar");
@@ -936,8 +936,8 @@ mod tests {
         assert_eq!(
             resolve_hud_cursor(
                 &hud,
-                hud.studio_btn.x - hud.bounds.x + 12.0,
-                hud.studio_btn.y - hud.bounds.y + 12.0
+                hud.hide_btn.x - hud.bounds.x + 12.0,
+                hud.hide_btn.y - hud.bounds.y + 12.0
             ),
             NativeCursorKind::Hand
         );
@@ -1126,6 +1126,64 @@ mod tests {
         assert_eq!(restored.source_end_sec, Some(20.0));
         assert_eq!(restored.rotation, None);
         assert!(restored.crop_region.is_none());
+    }
+
+    #[test]
+    fn tray_locale_persists_independently_of_transcription_language() {
+        use openscreen_core::secrets::InMemorySecretStore;
+        let dir = std::env::temp_dir().join(openscreen_core::store::next_unique_id("tray-locale"));
+        let vault = InMemorySecretStore::new();
+        let mut state = EditorPilotState::new(pilot_sample_doc(), ThemeMode::Dark, "en");
+        state.hydrate_settings(dir.clone(), &vault);
+        let stt = state.to_persisted_settings().tts_audio_config.stt_language;
+        state.set_locale("ru");
+        crate::settings_store::save_persisted_settings(&dir, &state.to_persisted_settings()).unwrap();
+        let mut restored = EditorPilotState::new(pilot_sample_doc(), ThemeMode::Dark, "en");
+        restored.hydrate_settings(dir.clone(), &vault);
+        assert_eq!(restored.locale, "ru");
+        assert_eq!(restored.tr("launch.tray.openStudio", ""), "Открыть студию");
+        assert_eq!(restored.tr("launch.tray.notes", ""), "Заметки");
+        assert_eq!(restored.tr("launch.language", ""), "Язык");
+        assert_eq!(restored.to_persisted_settings().tts_audio_config.stt_language, stt);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn compact_bar_keeps_recording_and_window_controls_adjacent() {
+        use crate::ui_model::{HudHitAction, HudPilotState};
+        for &locale in SUPPORTED_LOCALES {
+            for recording in [false, true] {
+                for vertical in [false, true] {
+                    let mut hud = HudPilotState::bottom_centered(1440.0, 900.0, false);
+                    hud.vertical_layout = vertical;
+                    hud.recording = recording;
+                    hud.camera_enabled = true;
+                    hud.source_chosen = true;
+                    hud.source_label = "640×360".into();
+                    hud.set_locale(locale);
+                    let end = if recording { hud.marker_btn } else { hud.record_btn };
+                    let hide = hud.hide_btn;
+                    let gap = if vertical {
+                        hide.y - end.y - end.height
+                    } else if hud.is_rtl() {
+                        end.x - hide.x - hide.width
+                    } else {
+                        hide.x - end.x - end.width
+                    };
+                    assert!((8.0..=12.0).contains(&gap), "{locale}: {gap}");
+                    for (rect, action) in [
+                        (hide, HudHitAction::HideHud),
+                        (hud.close_btn, HudHitAction::CloseHud),
+                        (hud.record_btn, HudHitAction::ToggleRecord),
+                    ] {
+                        let x = rect.x + rect.width / 2.0;
+                        let y = rect.y + rect.height / 2.0;
+                        assert!(hud.bar_rect.contains(x, y));
+                        assert_eq!(hud.hit_screen(x, y).unwrap().0, action);
+                    }
+                }
+            }
+        }
     }
 
     #[test]
@@ -1688,16 +1746,12 @@ mod tests {
             "9:16 must reveal Follow cursor control"
         );
 
-        // 5. Wordmark Change language inline scrollable locale list (7 visible rows)
+        // The Windows language picker lives in the tray, outside the editor menu.
         state.app_menu_open = true;
-        state.app_menu_lang_open = true;
         let lay_menu = compute_editor_layout(&state, 1438.0, 898.0);
-        let locale_rows = lay_menu
-            .app_menu_items
-            .iter()
-            .filter(|(a, _, _, _)| matches!(a, AppMenuAction::SelectLocale(_)))
-            .count();
-        assert_eq!(locale_rows, 7, "inline language list should show 7 scrollable rows");
+        assert!(lay_menu.app_menu_items.iter().any(|(a, _, _, _)| *a == AppMenuAction::ToggleTheme));
+        let language = state.tr("editor.topbar.changeLanguage", "Change language");
+        assert!(lay_menu.app_menu_items.iter().all(|(_, text, _, _)| !text.starts_with(language)));
     }
 
     #[test]
@@ -1733,7 +1787,7 @@ mod tests {
         assert!((lay_med.media_cards[0].2.height - 141.0).abs() <= 0.5);
         assert!((lay_med.media_import_btn.height - 44.0).abs() <= 0.5);
 
-        // Wordmark popover keeps its anchor and grows to fit the build version.
+        // The menu keeps its anchor and shrinks by one 31px row with Language in the tray.
         state.mode = EditorWorkspaceMode::Edit;
         state.app_menu_open = true;
         let lay_pop = compute_editor_layout(&state, 1440.0, 900.0);
@@ -1741,7 +1795,7 @@ mod tests {
         assert!((pop.x - 80.0).abs() <= 0.5, "pop.x={}", pop.x);
         assert!((pop.y - 51.0).abs() <= 0.5, "pop.y={}", pop.y);
         assert!(pop.width >= 230.0 && pop.x + pop.width <= 1440.0, "pop.w={}", pop.width);
-        assert!((pop.height - 474.0).abs() <= 6.0, "pop.h={}", pop.height);
+        assert!((pop.height - 443.0).abs() <= 0.5, "pop.h={}", pop.height);
         assert_eq!(
             lay_pop.app_menu_items.last().map(|(a, _, _, _)| *a),
             Some(crate::ui_model::AppMenuAction::Quit)
@@ -1886,16 +1940,16 @@ mod tests {
         assert!(state.rec_source_chosen);
         assert_eq!(state.rec_source_idx, 1);
 
-        // 3. Wave C / Round 8: Transparent 906×694 HUD reserve with 666×54 idle pill & 14 UIA buttons
+        // The tighter idle pill remains centered inside the transparent HUD reserve.
         let hud = HudPilotState::bottom_centered(1440.0, 900.0, false);
         assert!((hud.bounds.width - 906.0).abs() <= 1.0);
         assert!((hud.bounds.height - 694.0).abs() <= 1.0);
-        assert!((hud.bar_rect.width - 666.0).abs() <= 1.0);
+        assert_eq!(hud.bar_rect.width, 518.0);
         assert!((hud.bar_rect.height - 54.0).abs() <= 1.0);
-        assert!((hud.bar_rect.x - hud.bounds.x - 120.0).abs() <= 1.0);
+        assert_eq!(hud.bar_rect.x - hud.bounds.x, 194.0);
         assert!((hud.bar_rect.y - hud.bounds.y - 620.0).abs() <= 1.0);
         assert_eq!(hud.source_label, "Screen");
-        assert_eq!(hud.locale_label, "EN");
+        assert_eq!(hud.active_locale, "en");
         assert!(!hud.system_audio_enabled);
         assert!(!hud.mic_enabled);
         assert!(!hud.camera_enabled);
@@ -1903,7 +1957,10 @@ mod tests {
 
         let hud_uia = build_hud_uia_tree(&hud);
         assert_eq!(hud_uia.automation_id, "openscreen.hud.root");
-        assert_eq!(hud_uia.children.len(), 14, "idle HUD must expose 14 UIA child buttons");
+        assert_eq!(hud_uia.children.len(), 11);
+        for id in ["hud.openStudio", "hud.notes", "hud.language"] {
+            assert!(!hud_uia.children.iter().any(|c| c.automation_id == id));
+        }
         for child in &hud_uia.children {
             assert!(
                 child.bounds.x >= 0.0
@@ -2395,8 +2452,9 @@ mod tests {
         assert!(rec_uia.children.iter().any(|c| c.automation_id == "hud.pause"));
         assert!(rec_uia.children.iter().any(|c| c.automation_id == "hud.restart"));
         assert!(rec_uia.children.iter().any(|c| c.automation_id == "hud.cancel"));
-        assert!(rec_uia.children.iter().any(|c| c.automation_id == "hud.notes"));
-        assert!(!rec_uia.children.iter().any(|c| c.automation_id == "hud.studio"));
+        for id in ["hud.openStudio", "hud.notes", "hud.language"] {
+            assert!(!rec_uia.children.iter().any(|c| c.automation_id == id));
+        }
 
         // 4. Vertical layout + conditional Camera Preview toggle
         hud.recording = false;
@@ -2446,7 +2504,6 @@ mod tests {
         for kind in [
             HudPopoverKind::SourcePicker { tab: HudSourceTab::Screens, record_after_select: false },
             HudPopoverKind::DeviceSettings,
-            HudPopoverKind::LanguageMenu,
         ] {
             hud.open_popover = kind;
             hud.sync_popover_layout(&sources, 0, &mics, 0, &cams, 0);
@@ -7121,9 +7178,9 @@ mod tests {
             hud.bar_rect
         );
         assert!(
-            hud.notes_btn.x + hud.notes_btn.width < hud.update_btn.x
-                && hud.update_btn.x + hud.update_btn.width < hud.locale_btn.x,
-            "HUD update pill must sit between Notes and Language"
+            hud.record_btn.x + hud.record_btn.width < hud.update_btn.x
+                && hud.update_btn.x + hud.update_btn.width < hud.hide_btn.x,
+            "Manual update pill must sit between Record and Hide"
         );
         assert_eq!(
             hud.hit_screen(
@@ -7136,8 +7193,8 @@ mod tests {
         hud.vertical_layout = true;
         hud.recompute_layout();
         assert!(hud.update_btn.width > 0.0);
-        assert!(hud.notes_btn.y + hud.notes_btn.height < hud.update_btn.y);
-        assert!(hud.update_btn.y + hud.update_btn.height < hud.locale_btn.y);
+        assert!(hud.record_btn.y + hud.record_btn.height < hud.update_btn.y);
+        assert!(hud.update_btn.y + hud.update_btn.height < hud.hide_btn.y);
         hud.vertical_layout = false;
         hud.recording = true;
         hud.recompute_layout();
@@ -7531,12 +7588,11 @@ mod tests {
             Some("Mettre à jour v3.1.0")
         );
 
-        // 6. [P2] Wordmark menu at 1024×768 & 1024×720 with Language accordion + Update row keeps Quit inside window
+        // 6. The wordmark menu with the update row keeps Quit inside short windows.
         st_ec.dialog = ActiveDialog::None;
         st_ec.available_update_version = Some("3.1.0".into());
         st_ec.available_update_url = Some("https://example.com/openscreen.exe".into());
         st_ec.app_menu_open = true;
-        st_ec.app_menu_lang_open = true;
         for (ww, wh) in [(1024.0_f32, 768.0_f32), (1024.0_f32, 720.0_f32)] {
             let lay = compute_editor_layout(&st_ec, ww, wh);
             let panel = lay.app_menu_panel.expect("wordmark menu panel");
@@ -8217,7 +8273,6 @@ mod tests {
         assert!(hud.is_action_locked(&HudHitAction::ToggleCamera));
         assert!(hud.is_action_locked(&HudHitAction::OpenDeviceSettings));
         assert!(hud.is_action_locked(&HudHitAction::ToggleCursor));
-        assert!(hud.is_action_locked(&HudHitAction::ToggleLanguageMenu));
         assert!(hud.is_action_locked(&HudHitAction::OpenStudio));
 
         // Hit-testing and cursor resolution over the HUD Close button remain interactive.

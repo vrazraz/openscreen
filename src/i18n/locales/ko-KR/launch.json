@@ -82,6 +82,10 @@
 		"stop": "녹화 중지 및 저장",
 		"saving": "저장 중..."
 	},
+	"tray": {
+		"openStudio": "스튜디오 열기",
+		"notes": "메모"
+	},
 	"language": "언어",
 	"languageWithName": "언어: {{language}}",
 	"systemLanguagePrompt": {

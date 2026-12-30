@@ -82,6 +82,10 @@
 		"stop": "Kaydı durdur ve dosyaya kaydet",
 		"saving": "Kaydediliyor..."
 	},
+	"tray": {
+		"openStudio": "Stüdyoyu aç",
+		"notes": "Notlar"
+	},
 	"language": "Dil",
 	"languageWithName": "Dil: {{language}}",
 	"systemLanguagePrompt": {

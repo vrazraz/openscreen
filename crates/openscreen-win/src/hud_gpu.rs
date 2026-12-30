@@ -1,10 +1,10 @@
 //! Hardware-accelerated DirectComposition + Direct2D renderer for the transparent floating HUD
-//! across all 6 v2.5.0 states:
-//! 1. Idle Horizontal Bar (`666×54` at `(120, 620)` inside `906×694` transparent reserve)
-//! 2. Active Recording Bar (expanded Stop+timer pill, Pause/Resume, Restart, Cancel, Notes, dimmed locked toggles)
+//! across the supported states:
+//! 1. Compact horizontal recording bar
+//! 2. Active recording bar with timer, pause, restart, cancel and markers
 //! 3. Saving state (spinner + `"Saving"`)
 //! 4. Vertical Bar (`54px` / `86px` wide, horizontal dividers, tooltips to the right)
-//! 5. Floating Popovers (`Source Selector`, `Device Settings` w/ 12-seg live WASAPI meter + 16:9 camera preview, `Language Menu`)
+//! 5. Source selector and device settings popovers
 //! 6. Floating Dark Hover Tooltips & Hover Washes
 
 use anyhow::Result;
@@ -482,7 +482,7 @@ impl ZeroCopyGpuPipeline {
             );
         }
 
-        // 8. Open Studio (Idle) OR Recording Action Strip `[Pause/Resume, Restart, Cancel]` (Recording)
+        // 8. Recording action strip (Pause/Resume, Restart, Cancel, Marker)
         if hud.recording || hud.saving {
             let p_r = local(hud.pause_btn);
             let p_hov = is_hov(&HudHitAction::PauseResume) && !hud.saving;
@@ -580,44 +580,9 @@ impl ZeroCopyGpuPipeline {
                     )?;
                 }
             }
-        } else {
-            let st_r = local(hud.studio_btn);
-            let st_hov = is_hov(&HudHitAction::OpenStudio);
-            if st_hov {
-                self.fill_round(st_r, r_btn, &hover_wash_b);
-            }
-            self.draw_vec_icon(
-                VectorIcon::Clapperboard,
-                st_r.x + st_r.width * 0.5,
-                st_r.y + st_r.height * 0.5,
-                16.0,
-                if st_hov { hud_bright } else { muted },
-            );
         }
 
-        // 9. Speaker Notes (ALWAYS visible & clickable, even while recording!)
-        let n_r = local(hud.notes_btn);
-        let n_hov = is_hov(&HudHitAction::ToggleNotes) && !hud.saving;
-        if hud.notes_open {
-            self.fill_round(n_r, r_btn, &brand_soft_b);
-        } else if n_hov {
-            self.fill_round(n_r, r_btn, &hover_wash_b);
-        }
-        self.draw_vec_icon(
-            VectorIcon::NotepadText,
-            n_r.x + n_r.width * 0.5,
-            n_r.y + n_r.height * 0.5,
-            15.5,
-            if hud.notes_open {
-                brand_col
-            } else if n_hov {
-                hud_bright
-            } else {
-                muted
-            },
-        );
-
-        // 9b. Inline Update Available Pill (when idle + update ready + not managed channel, before Language)
+        // 9. Inline update pill after an explicit update check
         if hud.update_btn.width > 0.0 {
             let ub = local(hud.update_btn);
             let ub_hov = is_hov(&HudHitAction::UpdateAvailable);
@@ -669,52 +634,7 @@ impl ZeroCopyGpuPipeline {
             }
         }
 
-        // 10. Language Selector (`Languages` + `"EN"` in H mode, icon-only in V mode)
-        let loc_r = local(hud.locale_btn);
-        let loc_open = matches!(hud.open_popover, HudPopoverKind::LanguageMenu);
-        let loc_hov = is_hov(&HudHitAction::ToggleLanguageMenu) && !locked;
-        if loc_open || loc_hov {
-            self.fill_round(loc_r, r_btn, &hover_wash_b);
-        }
-        if hud.vertical_layout {
-            self.draw_vec_icon(
-                VectorIcon::Languages,
-                loc_r.x + loc_r.width * 0.5,
-                loc_r.y + loc_r.height * 0.5,
-                15.0,
-                dim(if loc_hov || loc_open { hud_bright } else { muted }, locked),
-            );
-        } else {
-            let (ic_x, tx_x) = if hud_rtl {
-                (loc_r.x + loc_r.width - 17.0, loc_r.x + 4.0)
-            } else {
-                (loc_r.x + 17.0, loc_r.x + 30.0)
-            };
-            self.draw_vec_icon(
-                VectorIcon::Languages,
-                ic_x,
-                loc_r.y + loc_r.height * 0.5,
-                14.5,
-                dim(if loc_hov || loc_open { hud_bright } else { muted }, locked),
-            );
-            self.draw_text(
-                &hud.locale_label,
-                RectF {
-                    x: tx_x,
-                    y: loc_r.y,
-                    width: (loc_r.width - 32.0).max(20.0),
-                    height: loc_r.height,
-                },
-                12.0,
-                DWRITE_FONT_WEIGHT_SEMI_BOLD,
-                FontFamilyKind::Ui,
-                if hud_rtl { TextAlignKind::Center } else { TextAlignKind::Natural },
-                dim(fg, locked),
-                "en",
-            )?;
-        }
-
-        // 11. Hide (`Minus`) & Quit (`Close`)
+        // 10. Hide and quit
         let hide_r = local(hud.hide_btn);
         let hide_hov = is_hov(&HudHitAction::HideHud) && !hud.saving;
         if hide_hov {
@@ -1147,7 +1067,7 @@ impl ZeroCopyGpuPipeline {
                     "en",
                 )?;
             }
-            HudPopoverKind::LanguageMenu | HudPopoverKind::None => {}
+            HudPopoverKind::None => {}
         }
 
         // Clip item list strictly inside popover bounds; for DeviceSettings, clip scrollable body

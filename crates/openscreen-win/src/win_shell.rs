@@ -67,7 +67,8 @@ use windows::Win32::UI::WindowsAndMessaging::{
     HTLEFT, HTRIGHT, HTTOP, HTTOPLEFT, HTTOPRIGHT, HTTRANSPARENT, HWND_TOPMOST, ICONINFO,
     ICON_BIG, ICON_SMALL, IDC_ARROW, IDC_CROSS, IDC_HAND, IDC_IBEAM, IDC_SIZEALL, IDC_SIZENESW,
     IDC_SIZENS, IDC_SIZENWSE, IDC_SIZEWE, IDI_APPLICATION, IMAGE_ICON, LR_DEFAULTCOLOR,
-    MA_NOACTIVATE, MF_SEPARATOR, MF_STRING, MINMAXINFO, MSG, MWMO_INPUTAVAILABLE,
+    HMENU, MA_NOACTIVATE, MF_CHECKED, MF_POPUP, MF_SEPARATOR, MF_STRING, MINMAXINFO, MSG,
+    MWMO_INPUTAVAILABLE,
     NCCALCSIZE_PARAMS, PM_REMOVE, QS_ALLINPUT, SM_CXICON, SM_CXPADDEDBORDER, SM_CXSCREEN,
     SM_CXSIZEFRAME, SM_CXSMICON, SM_CYICON, SM_CYSCREEN, SM_CYSIZEFRAME, SM_CYSMICON,
     SPI_GETWORKAREA, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER,
@@ -1088,6 +1089,10 @@ fn format_hud_source_label(raw: &str) -> String {
 
 fn sync_hud_locale_and_persist(ctx: &mut EditorWindowCtx, code: &str) {
     ctx.state.set_locale(code);
+    ctx.state.app_menu_open = false;
+    ctx.hud.open_popover = HudPopoverKind::None;
+    sync_hud_popover(ctx);
+    ctx.layout_dirty = true;
     ctx.hud.set_locale(&ctx.state.locale);
     ctx.hud_needs_paint = true;
     ctx.needs_render = true;
@@ -2630,6 +2635,87 @@ fn show_main_window(ctx: &mut EditorWindowCtx) {
     }
 }
 
+const TRAY_STUDIO: u32 = 202;
+const TRAY_NOTES: u32 = 210;
+const TRAY_LANGUAGE_BASE: u32 = 300;
+
+fn tray_locale(command: u32) -> Option<&'static str> {
+    let index = command.checked_sub(TRAY_LANGUAGE_BASE)? as usize;
+    crate::theme::SUPPORTED_LOCALES.get(index).copied()
+}
+
+fn append_tray_tools(menu: HMENU, state: &EditorPilotState, recording: bool) {
+    let wide = |text: &str| text.encode_utf16().chain(std::iter::once(0)).collect::<Vec<_>>();
+    unsafe {
+        if !recording {
+            let studio = wide(state.tr("launch.tray.openStudio", "Open Studio"));
+            let _ = AppendMenuW(menu, MF_STRING, TRAY_STUDIO as usize, PCWSTR(studio.as_ptr()));
+        }
+        let notes = wide(state.tr("launch.tray.notes", "Notes"));
+        let flags = if state.notes_window_open { MF_CHECKED } else { MF_STRING };
+        let _ = AppendMenuW(menu, flags, TRAY_NOTES as usize, PCWSTR(notes.as_ptr()));
+
+        let Ok(languages) = CreatePopupMenu() else {
+            return;
+        };
+        for (index, &code) in crate::theme::SUPPORTED_LOCALES.iter().enumerate() {
+            let name = wide(crate::ui_model::locale_display_name(code));
+            let flags = if state.locale == code { MF_CHECKED } else { MF_STRING };
+            let id = TRAY_LANGUAGE_BASE as usize + index;
+            let _ = AppendMenuW(languages, flags, id, PCWSTR(name.as_ptr()));
+        }
+        let label = wide(state.tr("launch.language", "Language"));
+        // Once attached, the parent menu owns the submenu and destroys it on dismissal.
+        if AppendMenuW(menu, MF_POPUP, languages.0 as usize, PCWSTR(label.as_ptr())).is_err() {
+            let _ = DestroyMenu(languages);
+        }
+    }
+}
+
+#[test]
+fn tray_tools_use_native_submenu_and_exact_locale_codes() {
+    use windows::Win32::UI::WindowsAndMessaging::{
+        GetMenuItemCount, GetMenuItemID, GetMenuState, GetMenuStringW, GetSubMenu, MF_BYCOMMAND,
+        MF_BYPOSITION,
+    };
+    let doc = crate::ui_model::create_demo_project_document();
+    let mut state = EditorPilotState::new(doc, ThemeMode::Dark, "ru");
+    assert_eq!(tray_locale(TRAY_NOTES), None);
+    assert_eq!(tray_locale(TRAY_LANGUAGE_BASE + crate::theme::SUPPORTED_LOCALES.len() as u32), None);
+    for (recording, locale) in [(false, "ru"), (true, "zh-TW")] {
+        state.set_locale(locale);
+        state.notes_window_open = recording;
+        unsafe {
+            let menu = CreatePopupMenu().unwrap();
+            append_tray_tools(menu, &state, recording);
+            let notes_pos = if recording { 0 } else { 1 };
+            assert_eq!(GetMenuItemCount(menu), notes_pos + 2);
+            if !recording {
+                assert_eq!(GetMenuItemID(menu, 0), TRAY_STUDIO);
+            }
+            assert_eq!(GetMenuItemID(menu, notes_pos), TRAY_NOTES);
+            let checked = GetMenuState(menu, TRAY_NOTES, MF_BYCOMMAND) & MF_CHECKED.0 != 0;
+            assert_eq!(checked, recording);
+            let languages = GetSubMenu(menu, notes_pos + 1);
+            let count = GetMenuItemCount(languages);
+            assert_eq!(count as usize, crate::theme::SUPPORTED_LOCALES.len());
+            let mut names = std::collections::HashSet::new();
+            for i in 0..count {
+                let id = GetMenuItemID(languages, i);
+                let code = tray_locale(id).unwrap();
+                assert_eq!(code, crate::theme::SUPPORTED_LOCALES[i as usize]);
+                let flags = GetMenuState(languages, id, MF_BYCOMMAND);
+                assert_eq!(flags & MF_CHECKED.0 != 0, code == locale);
+                let mut buf = [0u16; 80];
+                let len = GetMenuStringW(languages, i as u32, Some(&mut buf), MF_BYPOSITION);
+                assert!(len > 0);
+                assert!(names.insert(String::from_utf16_lossy(&buf[..len as usize])));
+            }
+            DestroyMenu(menu).unwrap();
+        }
+    }
+}
+
 fn show_tray_context_menu(ctx: &mut EditorWindowCtx) {
     unsafe {
         let Ok(menu) = CreatePopupMenu() else {
@@ -2650,9 +2736,11 @@ fn show_tray_context_menu(ctx: &mut EditorWindowCtx) {
                 },
             );
             let _ = AppendMenuW(menu, MF_STRING, 103, w!("Cancel Recording"));
+            let _ = AppendMenuW(menu, MF_SEPARATOR, 0, PCWSTR::null());
+            append_tray_tools(menu, &ctx.state, true);
         } else {
             let _ = AppendMenuW(menu, MF_STRING, 201, w!("Open"));
-            let _ = AppendMenuW(menu, MF_STRING, 202, w!("Open Studio"));
+            append_tray_tools(menu, &ctx.state, false);
             let _ = AppendMenuW(menu, MF_SEPARATOR, 0, PCWSTR::null());
             let open_rec_lbl: Vec<u16> = ctx
                 .state
@@ -2711,7 +2799,8 @@ fn show_tray_context_menu(ctx: &mut EditorWindowCtx) {
             102 => execute_hud_action(ctx.hud_hwnd, ctx, HudHitAction::PauseResume),
             103 => cancel_wgc_recording(ctx.hud_hwnd, ctx),
             201 => show_main_window(ctx),
-            202 => execute_hud_action(ctx.hud_hwnd, ctx, HudHitAction::OpenStudio),
+            TRAY_STUDIO => execute_hud_action(ctx.hud_hwnd, ctx, HudHitAction::OpenStudio),
+            TRAY_NOTES => execute_hud_action(ctx.hud_hwnd, ctx, HudHitAction::ToggleNotes),
             203 => {
                 ctx.state.dialog = ActiveDialog::About;
                 execute_hud_action(ctx.hud_hwnd, ctx, HudHitAction::OpenStudio);
@@ -2755,7 +2844,11 @@ fn show_tray_context_menu(ctx: &mut EditorWindowCtx) {
                     .unwrap_or(rec_dir);
                 let _ = openscreen_app::file_actions::reveal_in_folder(&target);
             }
-            _ => {}
+            _ => {
+                if let Some(code) = tray_locale(cmd) {
+                    sync_hud_locale_and_persist(ctx, code);
+                }
+            }
         }
     }
 }
@@ -3294,6 +3387,7 @@ fn ask_before_quitting(ctx: &mut EditorWindowCtx) -> bool {
     true
 }
 
+/// This fork only contacts the upstream updater on an explicit user request.
 fn spawn_update_check(ctx: &mut EditorWindowCtx) {
     if !ctx.state.install_channel.offers_update_check(ctx.capture.is_some()) {
         return;
@@ -3345,44 +3439,6 @@ fn spawn_update_check(ctx: &mut EditorWindowCtx) {
             }
         }
     });
-}
-
-fn start_background_update_thread(
-    ai_arc: Arc<Mutex<AsyncAiJobState>>,
-    channel: openscreen_app::updater::InstallChannel,
-) {
-    if !openscreen_app::updater::should_start_background_updates(channel) {
-        return;
-    }
-    let _ = std::thread::Builder::new()
-        .name("openscreen-bg-updater".into())
-        .spawn(move || {
-            let first_ms = openscreen_app::updater::configured_first_check_delay_ms();
-            std::thread::sleep(std::time::Duration::from_millis(first_ms));
-            loop {
-                let current = crate::settings_store::APP_VERSION;
-                let cache = openscreen_app::updater::default_updater_cache_dir();
-                match openscreen_app::updater::check_and_prepare_update(
-                    current, channel, &cache, None,
-                ) {
-                    Ok(Some(prepared)) => {
-                        if let Ok(mut j) = ai_arc.lock() {
-                            j.pending_update_url = Some(prepared.release_url);
-                            j.pending_update_version = Some(prepared.version);
-                            j.pending_update_staged_path = prepared.staged_path;
-                            j.pending_update_sha256 = prepared.expected_sha256;
-                        }
-                    }
-                    Ok(None) => {}
-                    Err(err) => {
-                        eprintln!("[updates] background check failed: {err:#}");
-                    }
-                }
-                std::thread::sleep(std::time::Duration::from_millis(
-                    openscreen_app::updater::BACKGROUND_UPDATE_INTERVAL_MS,
-                ));
-            }
-        });
 }
 
 /// Click-only installer handoff matching v2.5.0: NEVER called on app quit.
@@ -3650,12 +3706,6 @@ impl Win32PilotSession {
         );
         hud.active_locale = state.locale.clone();
         hud.accessibility = initial_accessibility;
-        hud.locale_label = state
-            .locale
-            .split('-')
-            .next()
-            .unwrap_or("en")
-            .to_ascii_uppercase();
         hud.source_chosen = state.rec_source_chosen;
         hud.system_audio_enabled = state.rec_system_audio;
         hud.mic_enabled = state.rec_mic;
@@ -4051,7 +4101,7 @@ impl Win32PilotSession {
                 }
             }
             paint_hud_window(hud_hwnd, &ctx.gpu, &ctx.hud_presenter, &ctx.hud, None);
-            start_background_update_thread(Arc::clone(&ctx.ai_job), ctx.state.install_channel);
+            // Do not poll or download upstream builds in the background on this fork.
             let failed_hk = register_all_global_hotkeys(editor_hwnd, &ctx.state.shortcuts);
             if !failed_hk.is_empty() {
                 eprintln!("[win_shell] some global hotkeys could not be registered: {failed_hk:?}");
@@ -6678,7 +6728,6 @@ unsafe extern "system" fn editor_wnd_proc(
             }
             notes_window::WM_NOTES_WINDOW_CLOSED => {
                 ctx.state.notes_window_open = false;
-                ctx.hud.notes_open = false;
                 ctx.hud_needs_paint = true;
                 ctx.needs_render = true;
                 return LRESULT(0);
@@ -8532,7 +8581,6 @@ unsafe extern "system" fn editor_wnd_proc(
                         ctx.state.clip_picker_open = false;
                     } else if ctx.state.app_menu_open {
                         ctx.state.app_menu_open = false;
-                        ctx.state.app_menu_lang_open = false;
                         ctx.state.app_menu_focus_idx = None;
                     } else if ctx.state.presets_menu_open {
                         ctx.state.presets_menu_open = false;
@@ -9218,15 +9266,6 @@ unsafe extern "system" fn editor_wnd_proc(
                             mutated = true;
                         }
                     }
-                } else if ctx.state.app_menu_open
-                    && ctx.state.app_menu_lang_open
-                    && layout.app_menu_panel.is_some_and(|r| r.contains(x, y))
-                {
-                    let next = (ctx.state.app_menu_lang_scroll - delta_lines * 2.0).clamp(0.0, 15.0);
-                    if (next - ctx.state.app_menu_lang_scroll).abs() > 0.01 {
-                        ctx.state.app_menu_lang_scroll = next;
-                        mutated = true;
-                    }
                 } else if ctx.state.mode == EditorWorkspaceMode::Media
                     && ctx.state.dialog == ActiveDialog::None
                     && !ctx.state.has_blocking_tooltip_overlay()
@@ -9379,7 +9418,6 @@ unsafe extern "system" fn editor_wnd_proc(
                 }
                 if ctx.state.dialog == ActiveDialog::None {
                     ctx.state.app_menu_open = false;
-                    ctx.state.app_menu_lang_open = false;
                     ctx.state.presets_menu_open = false;
                     ctx.state.clip_picker_open = false;
                     ctx.state.layout_change_popover_open = false;
@@ -10760,16 +10798,10 @@ fn handle_ui_hit(hwnd: HWND, ctx: &mut EditorWindowCtx, hit: UiControlHit) {
             ctx.state.app_menu_open = !ctx.state.app_menu_open;
             ctx.state.presets_menu_open = false;
             ctx.state.app_menu_focus_idx = None;
-            if !ctx.state.app_menu_open {
-                ctx.state.app_menu_lang_open = false;
-            }
         }
         UiControlHit::AppMenuItem(act) => {
-            if !matches!(act, AppMenuAction::ToggleLanguageSubmenu) {
-                ctx.state.app_menu_open = false;
-                ctx.state.app_menu_lang_open = false;
-                ctx.state.app_menu_focus_idx = None;
-            }
+            ctx.state.app_menu_open = false;
+            ctx.state.app_menu_focus_idx = None;
             match act {
                 AppMenuAction::NewProject => {
                     guard_or_run_destructive_action(hwnd, ctx, PendingUnsavedAction::New);
@@ -10819,15 +10851,6 @@ fn handle_ui_hit(hwnd: HWND, ctx: &mut EditorWindowCtx, hit: UiControlHit) {
                     };
                     apply_dwm_editor_chrome(hwnd, ctx.state.theme, ctx.state.accessibility);
                     notes_window::sync_notes_window_theme(ctx);
-                }
-                AppMenuAction::ToggleLanguageSubmenu => {
-                    ctx.state.app_menu_lang_open = !ctx.state.app_menu_lang_open;
-                    ctx.state.app_menu_lang_scroll = 0.0;
-                }
-                AppMenuAction::SelectLocale(code) => {
-                    sync_hud_locale_and_persist(ctx, code);
-                    ctx.state.app_menu_lang_open = false;
-                    ctx.state.app_menu_open = false;
                 }
                 AppMenuAction::UpdateAvailable => {
                     trigger_windows_update_install(hwnd, ctx);
@@ -16400,13 +16423,6 @@ fn map_hud_uia_action(hud: &HudPilotState, automation_id: &str) -> Option<HudHit
         "hud.restart" => Some(HudHitAction::RestartRecord),
         "hud.cancel" => Some(HudHitAction::CancelRecord),
         "hud.marker" => Some(HudHitAction::AddMarker),
-        "hud.openStudio" => Some(if hud.recording {
-            HudHitAction::PauseResume
-        } else {
-            HudHitAction::OpenStudio
-        }),
-        "hud.notes" => Some(HudHitAction::ToggleNotes),
-        "hud.language" => Some(HudHitAction::ToggleLanguageMenu),
         "hud.hide" => Some(HudHitAction::HideHud),
         "hud.quit" => Some(HudHitAction::CloseHud),
         "hud.update" => Some(HudHitAction::UpdateAvailable),
@@ -16510,18 +16526,6 @@ fn execute_hud_action(hwnd: HWND, ctx: &mut EditorWindowCtx, act: HudHitAction) 
         }
         HudHitAction::ToggleNotes => {
             toggle_notes_window(ctx.editor_hwnd, ctx);
-            ctx.hud.notes_open = ctx.state.notes_window_open;
-            ctx.hud_needs_paint = true;
-        }
-        HudHitAction::ToggleLanguageMenu => {
-            if matches!(ctx.hud.open_popover, HudPopoverKind::LanguageMenu) {
-                ctx.hud.open_popover = HudPopoverKind::None;
-            } else {
-                ctx.hud.popover_scroll_y = 0.0;
-                ctx.hud.open_popover = HudPopoverKind::LanguageMenu;
-            }
-            sync_hud_popover(ctx);
-            ctx.hud_needs_paint = true;
         }
         HudHitAction::HideHud => unsafe {
             ctx.hud.open_popover = HudPopoverKind::None;
@@ -16758,11 +16762,6 @@ fn execute_hud_action(hwnd: HWND, ctx: &mut EditorWindowCtx, act: HudHitAction) 
                     ctx.hud_needs_paint = true;
                     ctx.needs_render = true;
                 }
-            }
-            HudPopoverAction::SelectLocale(code) => {
-                sync_hud_locale_and_persist(ctx, &code);
-                ctx.hud.open_popover = HudPopoverKind::None;
-                sync_hud_popover(ctx);
             }
         },
     }

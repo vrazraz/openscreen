@@ -92,7 +92,7 @@ pub const fn resolve_fluent_hud_bar_surface(prefs: AccessibilityPrefs) -> Fluent
     }
 }
 
-/// Resolve the Direct2D surface for floating HUD popovers (`SourcePicker`, `DeviceSettings`, `LanguageMenu`).
+/// Resolve the Direct2D surface for floating HUD popovers.
 pub const fn resolve_fluent_hud_popover_surface(prefs: AccessibilityPrefs) -> FluentSurfaceSpec {
     if prefs.prefers_opaque() {
         let hi = RgbaColor::from_hex(0xd4dbe6, 1.0);

@@ -82,6 +82,10 @@
 		"stop": "停止錄製並儲存",
 		"saving": "正在儲存..."
 	},
+	"tray": {
+		"openStudio": "開啟工作室",
+		"notes": "筆記"
+	},
 	"language": "語言",
 	"languageWithName": "語言：{{language}}",
 	"systemLanguagePrompt": {

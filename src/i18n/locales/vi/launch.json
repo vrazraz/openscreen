@@ -77,6 +77,10 @@
 		"stop": "Dừng và lưu bản ghi hình",
 		"saving": "Đang lưu..."
 	},
+	"tray": {
+		"openStudio": "Mở Studio",
+		"notes": "Ghi chú"
+	},
 	"language": "Ngôn ngữ",
 	"languageWithName": "Ngôn ngữ: {{language}}",
 	"systemLanguagePrompt": {

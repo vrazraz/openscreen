@@ -82,6 +82,10 @@
 		"stop": "Interrompi e salva la registrazione",
 		"saving": "Salvataggio..."
 	},
+	"tray": {
+		"openStudio": "Apri Studio",
+		"notes": "Note"
+	},
 	"language": "Lingua",
 	"languageWithName": "Lingua: {{language}}",
 	"systemLanguagePrompt": {
