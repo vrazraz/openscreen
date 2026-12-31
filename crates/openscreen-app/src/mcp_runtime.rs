@@ -291,8 +291,11 @@ pub fn headless_server(store: ProjectStore, allow_edits: bool) -> McpServer {
         cached.as_ref(),
     );
 
-    // Non-blocking background refresh (6 h TTL) so `initialize` never waits on the network.
-    if !channel.platform_owns_updates() && channel != crate::updater::InstallChannel::Dev {
+    // Windows checks for updates only when the user requests it in the application.
+    if !cfg!(windows)
+        && !channel.platform_owns_updates()
+        && channel != crate::updater::InstallChannel::Dev
+    {
         let refresh_dir = config_dir.clone();
         let _ = std::thread::Builder::new()
             .name("openscreen-mcp-update-check".into())

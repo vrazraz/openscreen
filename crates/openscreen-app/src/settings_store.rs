@@ -392,7 +392,7 @@ pub fn parse_github_release_payload(
     let url = val
         .get("html_url")
         .and_then(|v| v.as_str())
-        .unwrap_or("https://github.com/getopenscreen/openscreen/releases/latest")
+        .unwrap_or(crate::updater::DEFAULT_RELEASE_PAGE_URL)
         .to_string();
     let update_available = compare_semver(current_version, tag) == std::cmp::Ordering::Less;
     Ok(UpdateCheckResult {
@@ -403,58 +403,22 @@ pub fn parse_github_release_payload(
     })
 }
 
-/// Perform a real HTTPS check against the configured OpenScreen GitHub Releases API endpoint.
+/// Use the same feed as the desktop updater without downloading the installer.
 pub fn check_latest_github_release(
     current_version: &str,
     url_override: Option<&str>,
 ) -> anyhow::Result<UpdateCheckResult> {
-    let env_url = std::env::var("OPENSCREEN_UPDATE_URL")
-        .ok()
-        .filter(|s| !s.trim().is_empty());
-    let endpoint = url_override
-        .or(env_url.as_deref())
-        .unwrap_or("https://api.github.com/repos/getopenscreen/openscreen/releases/latest");
-    #[cfg(windows)]
-    {
-        let ua = format!("OpenScreen-Native/{APP_VERSION}");
-        let headers = [
-            ("Accept", "application/vnd.github+json"),
-            ("User-Agent", ua.as_str()),
-        ];
-        let (status, body) = winhttp_request_bytes(
-            "GET",
-            endpoint,
-            &headers,
-            None,
-            std::time::Duration::from_secs(10),
-        )?;
-        if !(200..=299).contains(&status) {
-            anyhow::bail!("Update server returned HTTP {status}");
-        }
-        parse_github_release_payload(current_version, &body)
-    }
-    #[cfg(not(windows))]
-    {
-        let ua = format!("OpenScreen-Native/{APP_VERSION}");
-        let output = std::process::Command::new("curl")
-            .args([
-                "-fsSL",
-                "--max-time",
-                "10",
-                "-H",
-                "Accept: application/vnd.github+json",
-                "-H",
-                &format!("User-Agent: {ua}"),
-                endpoint,
-            ])
-            .output()
-            .map_err(|e| anyhow::anyhow!("Failed to run curl for update check: {e}"))?;
-        if !output.status.success() {
-            let stderr = String::from_utf8_lossy(&output.stderr);
-            anyhow::bail!("Update check failed: {}", stderr.trim());
-        }
-        parse_github_release_payload(current_version, &output.stdout)
-    }
+    let update = crate::updater::resolve_available_update(
+        current_version,
+        crate::updater::InstallChannel::Dev,
+        url_override,
+    )?;
+    Ok(UpdateCheckResult {
+        current_version: update.current_version,
+        latest_version: update.latest_version,
+        update_available: update.update_available,
+        release_url: update.release_url,
+    })
 }
 
 /// Platform native binary staging directory under `electron/native/bin/<platform_bin_dir>/`.
@@ -5990,7 +5954,7 @@ mod tests {
 
         let stable = parse_github_release_payload("3.0.0-rc.1", br#"{"tag_name":"v3.0.0"}"#).unwrap();
         assert!(stable.update_available);
-        assert_eq!(stable.release_url, "https://github.com/getopenscreen/openscreen/releases/latest");
+        assert_eq!(stable.release_url, crate::updater::DEFAULT_RELEASE_PAGE_URL);
         assert_eq!(compare_semver("3.0.0-rc.2", "3.0.0-rc.10"), Ordering::Less);
         assert_eq!(compare_semver("3.0.0+build.2", "v3.0.0"), Ordering::Equal);
         assert_eq!(compare_semver("3.0.0", "v3.0.0-rc.1"), Ordering::Greater);

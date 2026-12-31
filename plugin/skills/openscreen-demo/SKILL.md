@@ -27,15 +27,15 @@ If you have only the tool `openscreenSetup`, the plugin's launcher is running bu
 
 | OS | Executable |
 |---|---|
-| Windows | `%LOCALAPPDATA%\Programs\Openscreen\Openscreen.exe`, or `C:\Program Files\Openscreen\Openscreen.exe`. The Microsoft Store version (2.2.0 and later): the execution alias `openscreen`, which is `%LOCALAPPDATA%\Microsoft\WindowsApps\openscreen.exe` (`where openscreen`). Failing that, `app\Openscreen.exe` under `(Get-AppxPackage EtienneLescot.OpenScreen).InstallLocation` (in PowerShell); that path carries the version, so register it again after a Store update. Never wrap it in a `powershell -Command` launcher: PowerShell swallows the server's input after the first message |
+| Windows | For the vrazraz fork, use `%LOCALAPPDATA%\Programs\OpenScreen\openscreen-cli.exe` or the `openscreen-cli.exe` in the portable folder. For older installations, try `%LOCALAPPDATA%\Programs\Openscreen\Openscreen.exe`, or `C:\Program Files\Openscreen\Openscreen.exe`. The Microsoft Store version (2.2.0 and later): the execution alias `openscreen`, which is `%LOCALAPPDATA%\Microsoft\WindowsApps\openscreen.exe` (`where openscreen`). Failing that, `app\Openscreen.exe` under `(Get-AppxPackage EtienneLescot.OpenScreen).InstallLocation` (in PowerShell); that path carries the version, so register it again after a Store update. Never wrap it in a `powershell -Command` launcher: PowerShell swallows the server's input after the first message |
 | macOS | `/Applications/Openscreen.app/Contents/MacOS/Openscreen`, or the same under `~/Applications` |
 | Linux | `openscreen` on the PATH (`.deb`, `.rpm`, `.pacman`, Nix), `/opt/Openscreen/openscreen`, or an `Openscreen-Linux-<version>.AppImage` in `~/Applications`, `~/Downloads` or the home folder |
 
 Check every location in the table before you call OpenScreen missing: the Store version is the one most often overlooked. Run `"<executable>" help`: it must list `mcp`, which arrived in 2.1.0. If the app is missing, or too old to list it, offer to install the latest release, and do it only once the user agrees:
 
-1. Find the installer for this machine in the latest release of `getopenscreen/openscreen`: `gh release view --repo getopenscreen/openscreen --json assets`, or https://github.com/getopenscreen/openscreen/releases/latest.
+1. On Windows x64, use the [vrazraz fork releases](https://github.com/vrazraz/openscreen/releases/latest) to retain area capture and the tray controls. On macOS and Linux, see the [upstream releases](https://github.com/getopenscreen/openscreen/releases).
    - **macOS:** `Openscreen-macOS-Apple-Silicon-<version>.dmg`, or `-Intel-` (check `uname -m`). Mount it, copy `Openscreen.app` to `/Applications`, unmount it.
-   - **Windows:** the Microsoft Store (`winget install --source msstore OpenScreen`), or the `Openscreen.Setup.<version>.exe` installer, run with `/S /currentuser` for a silent install for the current user.
+   - On **Windows x64**, find `Openscreen.Setup.<version>-x64.exe` with `gh release view --repo vrazraz/openscreen --json assets`. The installed application checks for updates manually.
    - **Linux:** the `.deb`, `.rpm` or `.pacman` for the distribution, or the `.AppImage` made executable.
 2. Check `help` again. If even the latest release does not list `mcp`, this OpenScreen feature is not released yet: say so and stop.
 3. With the plugin, run `/reload-plugins` or start a new session: the launcher now finds the app.

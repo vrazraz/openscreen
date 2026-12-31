@@ -1,6 +1,6 @@
 //! Native V3 cross-platform self-updater core: install-channel classification,
 //! release/manifest resolution, SHA-256 verified download staging, click-only
-//! platform installer handoff, and `mcp-update-check.json` notice helpers.
+//! platform installer handoff, and `mcp-update-check-vrazraz.json` notice helpers.
 //!
 //! Strict v2.5.0 product invariants (see `manual-e2e-checklist.md#updating-in-place`):
 //! - Background check runs 60 s after launch, then every 6 h (never blocks startup).
@@ -26,14 +26,17 @@ use crate::settings_store::{compare_semver, APP_VERSION};
 pub const BACKGROUND_UPDATE_FIRST_CHECK_MS: u64 = 60 * 1000;
 /// Repeating interval between background update checks (6 h).
 pub const BACKGROUND_UPDATE_INTERVAL_MS: u64 = 6 * 60 * 60 * 1000;
+/// Read the installer manifest directly. Anonymous GitHub API requests share an IP rate limit.
+pub const WINDOWS_MANIFEST_URL: &str =
+    "https://github.com/vrazraz/openscreen/releases/latest/download/latest-v3.json";
 /// Default GitHub Releases API endpoint when `OPENSCREEN_UPDATE_URL` is unset (stable builds).
 pub const DEFAULT_GITHUB_RELEASES_API: &str =
-    "https://api.github.com/repos/getopenscreen/openscreen/releases/latest";
+    "https://api.github.com/repos/vrazraz/openscreen/releases/latest";
 /// GitHub Releases list API endpoint used by pre-release (`-rc.*`) builds so they discover
 /// subsequent RCs (including low-SemVer `0.0.0-native.*` tags carrying `latest-v3.json`) as well as
 /// the final stable release.
 pub const DEFAULT_GITHUB_RELEASES_LIST_API: &str =
-    "https://api.github.com/repos/getopenscreen/openscreen/releases?per_page=20";
+    "https://api.github.com/repos/vrazraz/openscreen/releases?per_page=20";
 
 /// Returns `true` when `version` is a SemVer pre-release (e.g. `3.0.0-rc.1`).
 pub fn is_prerelease_version(version: &str) -> bool {
@@ -41,13 +44,13 @@ pub fn is_prerelease_version(version: &str) -> bool {
 }
 /// Default human-facing release download page fallback.
 pub const DEFAULT_RELEASE_PAGE_URL: &str =
-    "https://github.com/getopenscreen/openscreen/releases/latest";
+    "https://github.com/vrazraz/openscreen/releases/latest";
 /// Unified V3 update manifest filename published alongside every V3 release.
 pub const V3_MANIFEST_FILENAME: &str = "latest-v3.json";
 /// Windows NSIS registry key matching v2.5.0 (`UUID v5` of `com.etiennelescot.openscreen`).
 pub const NSIS_INSTALL_KEY: &str = "Software\\5b412b41-8d8b-5faf-b557-de4fe681e5fc";
 /// Cache filename shared with `openscreen-mcp` (`electron/mcp/update-notice.ts` parity).
-pub const MCP_UPDATE_CACHE_FILE: &str = "mcp-update-check.json";
+pub const MCP_UPDATE_CACHE_FILE: &str = "mcp-update-check-vrazraz.json";
 
 /// Where the running OpenScreen binary came from and who owns its updates.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -648,7 +651,9 @@ pub fn resolve_available_update(
     let env_url = std::env::var("OPENSCREEN_UPDATE_URL")
         .ok()
         .filter(|s| !s.trim().is_empty());
-    let default_endpoint = if is_prerelease_version(current_version) {
+    let default_endpoint = if cfg!(windows) {
+        WINDOWS_MANIFEST_URL
+    } else if is_prerelease_version(current_version) {
         DEFAULT_GITHUB_RELEASES_LIST_API
     } else {
         DEFAULT_GITHUB_RELEASES_API
@@ -1138,7 +1143,7 @@ pub fn apply_linux_appimage_update(
 }
 
 // ---------------------------------------------------------------------------
-// `openscreen-mcp` update notice cache (`mcp-update-check.json`)
+// `openscreen-mcp` update notice cache (`mcp-update-check-vrazraz.json`)
 // ---------------------------------------------------------------------------
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -1202,7 +1207,7 @@ pub fn format_mcp_update_notice(
     ))
 }
 
-/// Refresh `mcp-update-check.json` if missing, stale (> 6 h), or dated in the future.
+/// Refresh `mcp-update-check-vrazraz.json` if missing, stale (> 6 h), or dated in the future.
 pub fn refresh_mcp_update_cache_if_stale(
     config_dir: &Path,
     current_version: &str,
@@ -1421,6 +1426,21 @@ mod tests {
     use super::*;
     use std::io::Write;
     use std::net::TcpListener;
+
+    #[test]
+    fn fork_releases_use_the_same_repository_and_order_numeric_revisions() {
+        assert_eq!(WINDOWS_MANIFEST_URL, format!("{DEFAULT_RELEASE_PAGE_URL}/download/{V3_MANIFEST_FILENAME}"));
+        assert_eq!(DEFAULT_GITHUB_RELEASES_API, "https://api.github.com/repos/vrazraz/openscreen/releases/latest");
+        assert_eq!(DEFAULT_GITHUB_RELEASES_LIST_API, "https://api.github.com/repos/vrazraz/openscreen/releases?per_page=20");
+        assert_eq!(DEFAULT_RELEASE_PAGE_URL, "https://github.com/vrazraz/openscreen/releases/latest");
+        let release = br#"[{"tag_name":"v3.0.0-rc.17.vrazraz.10"}]"#;
+        let next = parse_feed_payload("3.0.0-rc.17.vrazraz.9", release, None).unwrap().resolved;
+        assert!(next.update_available);
+        assert_eq!(next.release_url, DEFAULT_RELEASE_PAGE_URL);
+        for current in ["3.0.0-rc.17.vrazraz.10", "3.0.0-rc.17.vrazraz.11"] {
+            assert!(!parse_feed_payload(current, release, None).unwrap().resolved.update_available);
+        }
+    }
 
     #[test]
     fn sha256_matches_nist_vectors() {

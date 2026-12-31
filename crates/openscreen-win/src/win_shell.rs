@@ -3387,7 +3387,7 @@ fn ask_before_quitting(ctx: &mut EditorWindowCtx) -> bool {
     true
 }
 
-/// This fork only contacts the upstream updater on an explicit user request.
+/// This fork only checks the fork for updates on an explicit user request.
 fn spawn_update_check(ctx: &mut EditorWindowCtx) {
     if !ctx.state.install_channel.offers_update_check(ctx.capture.is_some()) {
         return;
@@ -4101,7 +4101,7 @@ impl Win32PilotSession {
                 }
             }
             paint_hud_window(hud_hwnd, &ctx.gpu, &ctx.hud_presenter, &ctx.hud, None);
-            // Do not poll or download upstream builds in the background on this fork.
+            // Keep updates manual, including releases published by the fork.
             let failed_hk = register_all_global_hotkeys(editor_hwnd, &ctx.state.shortcuts);
             if !failed_hk.is_empty() {
                 eprintln!("[win_shell] some global hotkeys could not be registered: {failed_hk:?}");
